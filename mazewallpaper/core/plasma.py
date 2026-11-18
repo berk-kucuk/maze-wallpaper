@@ -34,7 +34,7 @@ def _write_lines(values: dict) -> str:
 
 def build_apply_script(wp: Wallpaper, behaviour: Behaviour) -> str:
     """Switch every desktop (every screen) to Maze Wallpaper showing `wp`."""
-    values = {"Kind": wp.kind, "Source": wp.source, **asdict(behaviour)}
+    values = {"Kind": wp.kind, "Source": wp.source, "SlideDir": wp.slides, **asdict(behaviour)}
     return f"""
 var ds = desktops();
 for (var i = 0; i < ds.length; i++) {{

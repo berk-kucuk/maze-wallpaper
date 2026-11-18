@@ -54,6 +54,7 @@ It ships as the default on Maze Linux: `maze-branding` depends on it, and new us
 - **Every Maze Linux wallpaper**, both still and animated, read from `maze-branding`. KDE's stock wallpapers are left out of the list.
 - **Your own wallpapers:** MP4, WebM, MKV, MOV, GIF, PNG, JPEG, WebP and more. Add them with **+ Add your own**, by dropping files onto the window, or with `maze-wallpaper file.mp4` (Dolphin's *Open with* works too).
 - **Your originals are never touched.** Imports are copied into `~/.local/share/maze-wallpaper/library`. Anything you install through Plasma's *Get New Wallpapers* is listed as well.
+- **Wallpaper packs:** a set of wallpapers shown in turn, cross-fading every few minutes (1 min to 1 hour, under *Settings → Wallpaper packs*). A pack is an ordinary KPackage wallpaper with two or more images in `contents/slides/`, shown in name order; keep `contents/images/` too, so Plasma's own image plugin and the lock screen still have a picture.
 - **Live preview:** the panel beside the grid plays the actual video or GIF, not a thumbnail.
 - Filters for *Static*, *Live* and *My wallpapers*, plus search.
 

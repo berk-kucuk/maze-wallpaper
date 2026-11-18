@@ -113,6 +113,36 @@ class LibraryTests(unittest.TestCase):
         found = library.scan_system((root, user), filtered=(root,))
         self.assertEqual(sorted(w.name for w in found), ["Maze-Path", "Mine"])
 
+    def test_pack_is_a_slideshow_in_name_order(self):
+        pkg = self.tmp / "walls" / "Pack"
+        _png(pkg / "contents" / "images" / "2560x1440.png")
+        for n in ("02-b.png", "01-a.png", "03-c.jpg"):
+            _png(pkg / "contents" / "slides" / n)
+        (pkg / "contents" / "slides" / "README").write_text("not an image")
+        found = library.scan_system((self.tmp / "walls",))
+        self.assertEqual(len(found), 1)
+        wp = found[0]
+        self.assertEqual(wp.kind, library.KIND_SLIDESHOW)
+        self.assertFalse(wp.is_live)
+        self.assertTrue(wp.source.endswith("01-a.png"), "the cover is the first slide")
+        self.assertEqual(wp.slides, str(pkg / "contents" / "slides"))
+        self.assertEqual([f.name for f in library.package_slides(pkg)],
+                         ["01-a.png", "02-b.png", "03-c.jpg"])
+
+    def test_one_slide_is_not_a_pack(self):
+        pkg = self.tmp / "walls" / "Single"
+        _png(pkg / "contents" / "images" / "2560x1440.png")
+        _png(pkg / "contents" / "slides" / "01.png")
+        wp = library.scan_system((self.tmp / "walls",))[0]
+        self.assertEqual(wp.kind, library.KIND_IMAGE)
+        self.assertEqual(wp.slides, "")
+
+    def test_source_default_never_moves(self):
+        # KConfig drops a value equal to its default, so changing this default
+        # would swap the wallpaper of everyone who picked MazeOLED.
+        xml = (PLUGIN_DIR / "contents" / "config" / "main.xml").read_text()
+        self.assertIn("<default>/usr/share/wallpapers/MazeOLED/contents/images/2560x1440.png</default>", xml)
+
     def test_no_scenes_left(self):
         ui = PLUGIN_DIR / "contents" / "ui"
         self.assertFalse((ui / "scenes").exists())
@@ -206,6 +236,16 @@ class PlasmaScriptTests(unittest.TestCase):
         self.assertIn('"WallpaperApplied", "1"', script)
         for k, v in asdict(settings.Behaviour()).items():
             self.assertIn(f'd.writeConfig("{k}", {json.dumps(v)});', script)
+
+    def test_apply_script_writes_slide_dir(self):
+        pack = library.Wallpaper("system:p", "p", "slideshow", "/w/P/contents/slides/01.png", "system",
+                                 "/w/P/contents/slides")
+        self.assertIn('d.writeConfig("SlideDir", "/w/P/contents/slides");',
+                      plasma.build_apply_script(pack, settings.Behaviour()))
+        # any other wallpaper clears it, so an old pack folder never lingers
+        still = library.Wallpaper("user:x", "x", "image", "/tmp/x.png", "user")
+        self.assertIn('d.writeConfig("SlideDir", "");',
+                      plasma.build_apply_script(still, settings.Behaviour()))
 
     def test_behaviour_script_only_touches_our_desktops(self):
         script = plasma.build_behaviour_script(settings.Behaviour())

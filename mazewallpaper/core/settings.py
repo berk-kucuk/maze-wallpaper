@@ -41,6 +41,11 @@ class Behaviour:
     MediaStyle: int = MEDIA_BLURRED
     MediaShowInfo: bool = True
     MediaLyrics: bool = False
+    # Fetch a sharper cover from YouTube's / Spotify's image servers (audit
+    # WP1). Off by default: it asks Google or Spotify for the track by id,
+    # directly from this machine — for a video watched through Tor Browser,
+    # that is exactly what Tor kept from them.
+    MediaHiresCovers: bool = False
     MediaOnlyPlaying: bool = False
     # ── power ── (see PROFILES below)
     PauseOnBlur: bool = True        # freeze the live wallpaper behind active blur
@@ -48,6 +53,8 @@ class Behaviour:
     PauseOnBattery: bool = False    # laptops: play only while plugged in
     BatteryThreshold: int = 20      # laptops: pause on battery below this %, 0 = never
     FollowPowerProfile: bool = False  # pause while the system is in power-saver
+    # ── wallpaper packs ──
+    SlideInterval: int = 600        # seconds each image of a slideshow stays up
 
 
 # Power profiles are presets over the power keys above, not a setting of their

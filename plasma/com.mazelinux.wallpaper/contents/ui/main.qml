@@ -6,7 +6,8 @@
 
     Two layers, bottom to top, both inside one blur layer:
 
-      1. the wallpaper itself (image, GIF or looping video);
+      1. the wallpaper itself (image, GIF, looping video, or a slideshow that
+         cross-fades through a folder of images);
       2. the media layer: when media mode is on and something is playing over
          MPRIS (Spotify, a browser, mpv…), its cover art fades in over the
          wallpaper.
@@ -27,6 +28,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Effects
 import QtMultimedia
+import Qt.labs.folderlistmodel
 import org.kde.plasma.plasmoid
 import org.kde.taskmanager as TaskManager
 import org.kde.plasma.private.mpris as Mpris
@@ -43,6 +45,7 @@ WallpaperItem {
     readonly property string source: legacyScene ? "/usr/share/wallpapers/MazeOLED/contents/images/2560x1440.png"
                                                  : (configuration.Source || "")
     readonly property int fillMode: configuration.FillMode
+    readonly property string slideDir: configuration.SlideDir || ""
 
     // ── Who can see the desktop? ────────────────────────────────────────────
     TaskManager.VirtualDesktopInfo { id: desktopInfo }
@@ -314,6 +317,7 @@ WallpaperItem {
                 switch (root.kind) {
                 case "video":    return videoComponent;
                 case "animated": return animatedComponent;
+                case "slideshow": return slideshowComponent;
                 default:         return imageComponent;
                 }
             }
@@ -390,6 +394,92 @@ WallpaperItem {
             sourceSize.width: root.width * Screen.devicePixelRatio
             sourceSize.height: root.height * Screen.devicePixelRatio
             source: root.fileUrl(root.source)
+        }
+    }
+
+    // A wallpaper pack: the images in SlideDir, in name order, one after the
+    // other every SlideInterval seconds. Source (the pack's first image) shows
+    // at once, before the folder has been read. The incoming image fades in
+    // over the outgoing one, so there is never a black frame between them.
+    Component {
+        id: slideshowComponent
+        Item {
+            id: show
+            property int index: 0
+            property Item front: slideA
+            property Item back: slideB
+            property bool pending: false
+
+            FolderListModel {
+                id: slides
+                folder: root.fileUrl(root.slideDir)
+                nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.avif", "*.jxl"]
+                showDirs: false
+                sortField: FolderListModel.Name
+            }
+
+            function advance() {
+                if (slides.count < 2 || fade.running) return;
+                index = (index + 1) % slides.count;
+                back.opacity = 0;
+                back.z = 1;
+                front.z = 0;
+                pending = true;
+                back.source = slides.get(index, "fileUrl");
+                if (back.status === Image.Ready) reveal();   // same file twice
+            }
+            function reveal() {
+                if (!pending) return;
+                pending = false;
+                fade.target = back;
+                fade.start();
+            }
+
+            Image {
+                id: slideA
+                anchors.fill: parent
+                asynchronous: true
+                cache: false
+                smooth: true
+                fillMode: root.fillMode
+                sourceSize.width: root.width * Screen.devicePixelRatio
+                sourceSize.height: root.height * Screen.devicePixelRatio
+                source: root.fileUrl(root.source)
+                onStatusChanged: if (status === Image.Ready && show.back === slideA) show.reveal()
+            }
+            Image {
+                id: slideB
+                anchors.fill: parent
+                asynchronous: true
+                cache: false
+                smooth: true
+                opacity: 0
+                fillMode: root.fillMode
+                sourceSize.width: root.width * Screen.devicePixelRatio
+                sourceSize.height: root.height * Screen.devicePixelRatio
+                onStatusChanged: if (status === Image.Ready && show.back === slideB) show.reveal()
+            }
+            NumberAnimation {
+                id: fade
+                property: "opacity"
+                from: 0; to: 1
+                duration: 1500
+                easing.type: Easing.InOutQuad
+                onFinished: {
+                    const old = show.front;
+                    show.front = show.back;
+                    show.back = old;
+                    old.opacity = 0;
+                }
+            }
+            Timer {
+                interval: Math.max(10, root.configuration.SlideInterval) * 1000
+                repeat: true
+                // Changing pictures costs nothing worth saving, except where
+                // the user asked for every bit of power back.
+                running: slides.count > 1 && !root.hiddenByPower
+                onTriggered: show.advance()
+            }
         }
     }
 

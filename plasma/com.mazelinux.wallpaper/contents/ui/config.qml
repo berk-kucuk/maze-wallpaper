@@ -40,12 +40,15 @@ Kirigami.FormLayout {
     property int cfg_MediaStyle
     property bool cfg_MediaShowInfo
     property bool cfg_MediaLyrics
+    property bool cfg_MediaHiresCovers
     property bool cfg_MediaOnlyPlaying
     property bool cfg_PauseOnBlur
     property int cfg_MediaAnimations
     property bool cfg_PauseOnBattery
     property int cfg_BatteryThreshold
     property bool cfg_FollowPowerProfile
+    property string cfg_SlideDir
+    property int cfg_SlideInterval
 
     readonly property bool tr: Qt.locale().name.startsWith("tr")
     function t(en, trText) { return tr ? trText : en; }
@@ -67,6 +70,21 @@ Kirigami.FormLayout {
         model: [page.t("Stretch", "Uzat"), page.t("Fit", "Sığdır"), page.t("Crop", "Kırp")]
         currentIndex: Math.max(0, Math.min(2, page.cfg_FillMode))
         onActivated: index => page.cfg_FillMode = index
+    }
+
+    QQC2.ComboBox {
+        // Seconds per step; the app offers the same list.
+        readonly property var steps: [60, 300, 600, 900, 1800, 3600]
+        Kirigami.FormData.label: page.t("Change slideshow every:", "Slayt gösterisini değiştir:")
+        visible: page.cfg_Kind === "slideshow"
+        model: steps.map(s => s < 3600 ? page.t(s / 60 + " min", s / 60 + " dk") : page.t("1 hour", "1 saat"))
+        currentIndex: {
+            let best = 0;
+            for (let i = 0; i < steps.length; ++i)
+                if (Math.abs(steps[i] - page.cfg_SlideInterval) < Math.abs(steps[best] - page.cfg_SlideInterval)) best = i;
+            return best;
+        }
+        onActivated: index => page.cfg_SlideInterval = steps[index]
     }
 
     QQC2.ComboBox {

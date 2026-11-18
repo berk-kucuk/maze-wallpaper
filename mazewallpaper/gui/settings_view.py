@@ -18,6 +18,8 @@ from mazewallpaper.core.settings import (
 )
 
 _SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+# Seconds per picture in a wallpaper pack; config.qml offers the same list.
+_SLIDE_STEPS = (60, 300, 600, 900, 1800, 3600)
 _PREVIEW_W, _PREVIEW_H = 384, 216
 
 
@@ -141,6 +143,19 @@ class SettingsView(QScrollArea):
         self._speed.currentIndexChanged.connect(
             lambda i: controller.set_behaviour(PlaybackRate=float(_SPEEDS[i])))
         g.addWidget(self._speed, 7, 1, Qt.AlignmentFlag.AlignLeft)
+
+        # ── wallpaper packs ───────────────────────────────────────────────
+        g = group(t("grp_slides"))
+        g.addWidget(label(t("slide_label")), 0, 0)
+        self._slide = QComboBox()
+        for sec in _SLIDE_STEPS:
+            self._slide.addItem(t("slide_hour") if sec >= 3600 else t("slide_minutes", n=sec // 60), sec)
+        idx = min(range(len(_SLIDE_STEPS)), key=lambda i: abs(_SLIDE_STEPS[i] - b.SlideInterval))
+        self._slide.setCurrentIndex(idx)
+        self._slide.currentIndexChanged.connect(
+            lambda i: controller.set_behaviour(SlideInterval=_SLIDE_STEPS[i]))
+        g.addWidget(self._slide, 0, 1, Qt.AlignmentFlag.AlignLeft)
+        g.addWidget(hint(t("slide_hint")), 1, 0, 1, 2)
 
         # ── battery ───────────────────────────────────────────────────────
         g = group(t("grp_battery"))

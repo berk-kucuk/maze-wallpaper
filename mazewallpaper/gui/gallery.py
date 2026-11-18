@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from mazewallpaper.core.library import ORIGIN_USER, Wallpaper
+from mazewallpaper.core.library import KIND_IMAGE, ORIGIN_USER, Wallpaper
 from mazewallpaper.gui import theme
 from mazewallpaper.gui.theme import ACTIVE_COLOR
 
@@ -161,14 +161,14 @@ class CardDelegate(QStyledItemDelegate):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
 
-        # kind badge (live kinds only — a static image needs no label)
+        # kind badge (live kinds and packs — a single still needs no label)
         badge_font = QFont(option.font)
         badge_font.setPixelSize(10)
         badge_font.setBold(True)
         badge_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1)
         p.setFont(badge_font)
         fm = p.fontMetrics()
-        if wp.is_live:
+        if wp.kind != KIND_IMAGE:
             text = self._c.t(f"kind_{wp.kind}")
             bw = fm.horizontalAdvance(text) + 14
             badge = QRectF(thumb.left() + 10, thumb.top() + 10, bw, 20)

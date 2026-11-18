@@ -30,7 +30,8 @@ def _cache_key(wp: Wallpaper) -> str:
         stamp = f"{st.st_mtime_ns}:{st.st_size}"
     except OSError:
         stamp = "missing"
-    return hashlib.sha1(f"{wp.source}|{stamp}|{THUMB_W}x{THUMB_H}".encode()).hexdigest()
+    return hashlib.sha1(f"{wp.source}|{stamp}|{THUMB_W}x{THUMB_H}".encode(),
+                        usedforsecurity=False).hexdigest()
 
 
 def thumb_path(wp: Wallpaper) -> Path:

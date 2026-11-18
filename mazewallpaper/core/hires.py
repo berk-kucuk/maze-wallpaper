@@ -29,7 +29,10 @@ HIRES_DIR = paths.CACHE_DIR / "hires"
 _KEEP = 40
 _TIMEOUT = 8
 _MAX_BYTES = 8 * 1024 * 1024
-_UA = "Mozilla/5.0 (X11; Linux x86_64) MazeWallpaper/1.0"
+# The User-Agent every Firefox on Linux sends, not one naming this app: a
+# rare string ("MazeWallpaper/1.0") would mark these requests as coming from
+# a Maze machine.
+_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 _YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -39,7 +42,7 @@ _SPOTIFY = re.compile(r"^(https://i\.scdn\.co/image/ab67616d)(00001e02|00004851|
 
 
 def cache_key(art_url: str, title: str) -> str:
-    return hashlib.md5(f"{art_url}\n{title}".encode("utf-8")).hexdigest()
+    return hashlib.md5(f"{art_url}\n{title}".encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def cache_path(art_url: str, title: str) -> Path:

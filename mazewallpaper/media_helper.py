@@ -49,7 +49,10 @@ class Helper:
             mtime = 0.0
         if mtime != self._settings_mtime:
             self._settings_mtime = mtime
-            self._enabled = settings.load().behaviour.MediaMode
+            b = settings.load().behaviour
+            # Only when the user opted in to fetching covers (MediaHiresCovers):
+            # media mode alone needs nothing from the network.
+            self._enabled = b.MediaMode and b.MediaHiresCovers
 
     def _tick(self) -> None:
         self._reload_settings()

@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 
 from mazewallpaper.core.settings import PLACE_FULLSCREEN, PLACE_WIDGET
 from mazewallpaper.core.library import (
-    KIND_ANIMATED, KIND_VIDEO, Wallpaper,
+    KIND_ANIMATED, KIND_SLIDESHOW, KIND_VIDEO, Wallpaper, package_slides,
 )
 
 class _Ratio(QWidget):
@@ -306,6 +306,9 @@ class PreviewPanel(QFrame):
         self._lock.blockSignals(False)
 
     def _describe(self, wp: Wallpaper) -> str:
+        if wp.kind == KIND_SLIDESHOW:
+            n = len(package_slides(Path(wp.slides).parent.parent))
+            return self._c.t("slide_count", n=n)
         p = Path(wp.source)
         try:
             size = p.stat().st_size

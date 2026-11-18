@@ -4,7 +4,8 @@ Two sources, merged into one list:
 
   system   Maze Linux's own KPackage wallpapers in /usr/share/wallpapers, plus
            anything the user installed into ~/.local/share/wallpapers
-           (Plasma's "Get New Wallpapers")
+           (Plasma's "Get New Wallpapers"). A package with two or more
+           images in contents/slides/ is a wallpaper pack: a slideshow.
   user     files the user imported, copied into ~/.local/share/maze-wallpaper/library
 
 KDE's stock wallpapers (Next, Air, Horos…) share /usr/share/wallpapers with
@@ -32,6 +33,7 @@ IMPORTABLE_EXTS = IMAGE_EXTS | ANIMATED_EXTS | VIDEO_EXTS
 KIND_IMAGE = "image"
 KIND_ANIMATED = "animated"
 KIND_VIDEO = "video"
+KIND_SLIDESHOW = "slideshow"
 
 ORIGIN_SYSTEM = "system"
 ORIGIN_USER = "user"
@@ -41,13 +43,15 @@ ORIGIN_USER = "user"
 class Wallpaper:
     id: str
     name: str
-    kind: str      # image | animated | video
-    source: str    # absolute path
+    kind: str      # image | animated | video | slideshow
+    source: str    # absolute path (a slideshow's: its cover, the first slide)
     origin: str    # system | user
+    slides: str = ""   # slideshow: the folder of images it cycles through
 
     @property
     def is_live(self) -> bool:
-        return self.kind != KIND_IMAGE
+        """Moving pictures. A slideshow is a series of stills, not live."""
+        return self.kind in (KIND_ANIMATED, KIND_VIDEO)
 
     @property
     def removable(self) -> bool:
@@ -94,6 +98,17 @@ def _best_package_image(images_dir: Path) -> Path | None:
     return best[1] if best else fallback
 
 
+def package_slides(pkg: Path) -> list[Path]:
+    """The images of a wallpaper pack (contents/slides/), in name order —
+    the order the plugin shows them in. Fewer than two is not a pack."""
+    d = pkg / "contents" / "slides"
+    if not d.is_dir():
+        return []
+    found = sorted((f for f in d.iterdir() if f.is_file() and kind_for(f) == KIND_IMAGE),
+                   key=lambda f: f.name)
+    return found if len(found) >= 2 else []
+
+
 MAZE_AUTHOR = "Maze Linux"
 # Only the system-wide directory is filtered; the user's own wallpaper
 # directory is theirs and is shown whole.
@@ -125,14 +140,16 @@ def scan_system(dirs=paths.SYSTEM_WALLPAPER_DIRS, filtered=_FILTERED_ROOTS) -> l
             continue
         maze_only = root in filtered
         for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
+            slides: list[Path] = []
             if entry.is_dir():
                 images = entry / "contents" / "images"
-                if not images.is_dir():
+                slides = package_slides(entry)
+                if not images.is_dir() and not slides:
                     continue
                 meta = _package_meta(entry)
                 if maze_only and not is_maze_package(meta):
                     continue
-                f = _best_package_image(images)
+                f = slides[0] if slides else _best_package_image(images)
                 name = _package_name(meta, entry)
             elif entry.is_file() and kind_for(entry) in (KIND_IMAGE, KIND_ANIMATED):
                 if maze_only:
@@ -146,7 +163,11 @@ def scan_system(dirs=paths.SYSTEM_WALLPAPER_DIRS, filtered=_FILTERED_ROOTS) -> l
             if wid in seen:
                 continue
             seen.add(wid)
-            found.append(Wallpaper(wid, name, kind_for(f), str(f), ORIGIN_SYSTEM))
+            if slides:
+                found.append(Wallpaper(wid, name, KIND_SLIDESHOW, str(f), ORIGIN_SYSTEM,
+                                       str(slides[0].parent)))
+            else:
+                found.append(Wallpaper(wid, name, kind_for(f), str(f), ORIGIN_SYSTEM))
     return found
 
 

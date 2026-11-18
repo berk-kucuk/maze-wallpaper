@@ -379,6 +379,13 @@ class MediaView(QScrollArea):
         lc = QVBoxLayout(lyr_card)
         lc.setContentsMargins(16, 14, 16, 14)
         lc.setSpacing(6)
+        self._hires = QCheckBox(t("hires_on"))
+        self._hires.toggled.connect(lambda on: controller.set_behaviour(MediaHiresCovers=on))
+        lc.addWidget(self._hires)
+        hh = QLabel(t("hires_hint"))
+        hh.setObjectName("hint")
+        hh.setWordWrap(True)
+        lc.addWidget(hh)
         self._lyrics = QCheckBox(t("lyrics_on"))
         self._lyrics.toggled.connect(lambda on: controller.set_behaviour(MediaLyrics=on))
         lc.addWidget(self._lyrics)
@@ -434,7 +441,7 @@ class MediaView(QScrollArea):
         self._size.blockSignals(False)
         self._size_val.setText(f"{b.MediaWidgetSize}%")
         for box, val in ((self._show_info, b.MediaShowInfo), (self._only_playing, b.MediaOnlyPlaying),
-                         (self._lyrics, b.MediaLyrics)):
+                         (self._lyrics, b.MediaLyrics), (self._hires, b.MediaHiresCovers)):
             box.blockSignals(True)
             box.setChecked(val)
             box.blockSignals(False)

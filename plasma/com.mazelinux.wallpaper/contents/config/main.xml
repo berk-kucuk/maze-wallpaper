@@ -11,13 +11,27 @@
   <kcfgfile name=""/>
 
   <group name="General">
-    <!-- What is drawn when no media is showing: image | animated | video -->
+    <!-- What is drawn when no media is showing: image | animated | video | slideshow -->
     <entry name="Kind" type="String">
       <default>image</default>
     </entry>
-    <!-- Absolute file path of the image, GIF or video -->
+    <!-- Absolute file path of the image, GIF or video.
+         Never change this default: KConfig does not store a value equal to
+         the default, so a user who picked exactly this wallpaper has no Source
+         line on disk, and a new default would silently swap their wallpaper.
+         Maze's default wallpaper is set where desktops are created instead
+         (maze-plasma-config's skel and layouts, maze-tools' maze-apply-wallpaper). -->
     <entry name="Source" type="String">
       <default>/usr/share/wallpapers/MazeOLED/contents/images/2560x1440.png</default>
+    </entry>
+    <!-- slideshow: the folder of images to cycle through (Source is its
+         first image, shown until the folder has been read) -->
+    <entry name="SlideDir" type="String">
+      <default></default>
+    </entry>
+    <!-- slideshow: seconds each image stays on screen -->
+    <entry name="SlideInterval" type="Int">
+      <default>600</default>
     </entry>
     <!-- Image.PreserveAspectCrop = 2, PreserveAspectFit = 1, Stretch = 0 -->
     <entry name="FillMode" type="Int">
@@ -75,6 +89,13 @@
     </entry>
     <!-- Scrolling lyrics from lrclib.net; sends artist/title there when on -->
     <entry name="MediaLyrics" type="Bool">
+      <default>false</default>
+    </entry>
+    <!-- Download sharper covers from YouTube/Spotify image servers (opt-in:
+         it tells them what is playing, from this machine's own IP). Fetched
+         by the media helper, not by the plugin; kept here so the setting
+         round-trips with the rest. -->
+    <entry name="MediaHiresCovers" type="Bool">
       <default>false</default>
     </entry>
     <!-- When true, a paused player falls back to the normal wallpaper -->

@@ -35,7 +35,9 @@ def _cli(argv: list[str]) -> int | None:
         return None
 
     from PyQt6.QtCore import QCoreApplication
-    app = QCoreApplication(sys.argv[:1])  # QtDBus needs an application object
+    # QtDBus needs an application object to exist; the name only keeps it
+    # alive until the command is done (nothing else uses it).
+    _app = QCoreApplication(sys.argv[:1])
     from mazewallpaper.core import library, plasma, settings
 
     s = settings.load()
