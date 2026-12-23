@@ -20,6 +20,8 @@ LIBRARY_DIR = DATA_DIR / "library"
 POSTER_DIR = DATA_DIR / "posters"
 THUMB_DIR = CACHE_DIR / "thumbs"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
+# The pet's game records.
+PET_FILE = DATA_DIR / "pet.json"
 
 # KPackage wallpaper folders: Maze's own (maze-branding) and anything the user
 # installed through Plasma's "Get New Wallpapers".

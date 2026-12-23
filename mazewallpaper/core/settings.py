@@ -7,7 +7,7 @@ choices survive switching to another wallpaper plugin and back.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 
 from mazewallpaper.core import paths
 
@@ -84,6 +84,32 @@ def profile_of(b: "Behaviour") -> str:
     return PROFILE_CUSTOM
 
 
+# The desktop pet (mazewallpaper/pet). Not part of Behaviour: the pet is its own
+# process and reads this file, so Plasma never needs to know about it.
+PET_CHARACTERS = ("penguin", "robot", "mino", "minotaur")
+PET_SIZES = (2, 3, 4, 5)            # screen pixels per pixel of the drawing
+PET_CALM, PET_NORMAL, PET_PLAYFUL = 0, 1, 2
+
+
+@dataclass
+class PetSettings:
+    enabled: bool = False
+    character: str = PET_CHARACTERS[0]
+    size: int = 2
+    above: bool = False             # walk over windows; False: windows cover it
+    activity: int = PET_NORMAL
+    shake: bool = True              # windows tremble when the Minotaur hits them
+    screen: str = ""                # output name; "" is the primary screen
+
+    def __post_init__(self):
+        if self.character not in PET_CHARACTERS:
+            self.character = PET_CHARACTERS[0]
+        if self.size not in PET_SIZES:
+            self.size = 2
+        if self.activity not in (PET_CALM, PET_NORMAL, PET_PLAYFUL):
+            self.activity = PET_NORMAL
+
+
 @dataclass
 class Settings:
     current_id: str = ""
@@ -92,6 +118,7 @@ class Settings:
     theme: str = "dark"
     schema: int = SCHEMA
     behaviour: Behaviour = field(default_factory=Behaviour)
+    pet: PetSettings = field(default_factory=PetSettings)
     # set by from_dict when an older file was upgraded; not saved
     migrated: bool = field(default=False, compare=False, repr=False)
 
@@ -99,7 +126,7 @@ class Settings:
     def from_dict(cls, data: dict) -> "Settings":
         """Unknown keys are dropped and missing ones defaulted, so an old or
         hand-edited file never stops the app from starting."""
-        known = {f.name for f in fields(cls)} - {"behaviour", "migrated", "schema"}
+        known = {f.name for f in fields(cls)} - {"behaviour", "pet", "migrated", "schema"}
         s = cls(**{k: v for k, v in data.items() if k in known})
         b = data.get("behaviour") or {}
         bknown = {f.name: f.type for f in fields(Behaviour)}
@@ -109,6 +136,10 @@ class Settings:
                 setattr(s.behaviour, k, v)
             elif k == "PlaybackRate" and isinstance(v, int):
                 s.behaviour.PlaybackRate = float(v)
+        p, pdefaults = data.get("pet"), PetSettings()
+        if isinstance(p, dict):
+            s.pet = PetSettings(**{f.name: p[f.name] for f in fields(PetSettings)
+                                   if type(p.get(f.name)) is type(getattr(pdefaults, f.name))})
         if data.get("schema", 1) < 2:
             s.behaviour.BlurRadius = defaults.BlurRadius
             s.behaviour.ActiveDim = defaults.ActiveDim
@@ -132,3 +163,12 @@ def save(s: Settings) -> None:
     data.pop("migrated", None)
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(paths.SETTINGS_FILE)
+
+
+def update_pet(**changes) -> Settings:
+    """Change only the pet's part of the file, keeping everything else as it
+    is on disk. For the pet's own process and the command line."""
+    s = load()
+    s.pet = replace(s.pet, **changes)
+    save(s)
+    return s

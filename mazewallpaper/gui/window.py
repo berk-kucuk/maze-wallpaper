@@ -1,4 +1,4 @@
-"""The main window: Maze's frameless chrome around three tabs.
+"""The main window: Maze's frameless chrome around four tabs.
 
 Files dropped anywhere on the window are imported into the library.
 """
@@ -14,9 +14,13 @@ from mazewallpaper.core import library
 from mazewallpaper.gui.gallery import GalleryView
 from mazewallpaper.gui.icons import app_icon
 from mazewallpaper.gui.media_view import MediaView
+from mazewallpaper.gui.pet_view import PetView
 from mazewallpaper.gui.preview import PreviewPanel
 from mazewallpaper.gui.settings_view import SettingsView
 from mazewallpaper.gui.theme import ACTIVE_COLOR
+
+# Tab order, for `maze-wallpaper --page NAME`.
+PAGES = ("gallery", "media", "pet", "settings")
 
 
 class _TitleBar(QWidget):
@@ -75,6 +79,8 @@ class MainWindow(QMainWindow):
 
         self._tabs = QTabWidget()
         self._tabs.setDocumentMode(True)
+        # Breeze underlines the focused tab in blue; Ctrl+Tab switches without it.
+        self._tabs.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         gallery_page = QWidget()
         gl = QHBoxLayout(gallery_page)
@@ -92,6 +98,7 @@ class MainWindow(QMainWindow):
 
         self._tabs.addTab(gallery_page, self._c.t("tab_gallery"))
         self._tabs.addTab(MediaView(self._c), self._c.t("tab_media"))
+        self._tabs.addTab(PetView(self._c), self._c.t("tab_pet"))
         self._tabs.addTab(SettingsView(self._c), self._c.t("tab_settings"))
         root.addWidget(self._tabs, 1)
 
@@ -172,6 +179,10 @@ class MainWindow(QMainWindow):
         wp = self._c.current_wallpaper()
         self._pill_dot.setVisible(wp is not None)
         self._pill.setText(f"{self._c.t('on_desktop').capitalize()}: {wp.name}" if wp else "")
+
+    def show_page(self, name: str) -> None:
+        if name in PAGES:
+            self._tabs.setCurrentIndex(PAGES.index(name))
 
     def toggle_maximized(self) -> None:
         if self.isMaximized():

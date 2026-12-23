@@ -11,6 +11,8 @@ def _usage() -> None:
         "  maze-wallpaper --list         list every wallpaper and its id\n"
         "  maze-wallpaper --apply ID     put a wallpaper on the desktop\n"
         "  maze-wallpaper --media on|off turn media mode on or off\n"
+        "  maze-wallpaper --pet on|off   call the desktop pet or send it away\n"
+        "  maze-wallpaper --page NAME    open the app on gallery, media, pet or settings\n"
         "  maze-wallpaper --media-helper run the high-res cover helper (autostarted)\n"
         "  maze-wallpaper --version      print the version\n"
     )
@@ -27,11 +29,18 @@ def _cli(argv: list[str]) -> int | None:
     if cmd == "--media-helper":
         from mazewallpaper.media_helper import run
         return run()
+    if cmd == "--pet-run":
+        # At login, for everyone: leave before loading Qt if there is no pet.
+        from mazewallpaper.core import settings
+        if not settings.load().pet.enabled:
+            return 0
+        from mazewallpaper.pet.app import run
+        return run()
     if cmd == "--version":
         from mazewallpaper import __version__
         print(__version__)
         return 0
-    if cmd not in ("--list", "--apply", "--media"):
+    if cmd not in ("--list", "--apply", "--media", "--pet"):
         return None
 
     from PyQt6.QtCore import QCoreApplication
@@ -61,6 +70,16 @@ def _cli(argv: list[str]) -> int | None:
         s.current_id = wp.id
         settings.save(s)
         print(f"applied {wp.name} on {n} desktop(s)")
+        return 0
+    if cmd == "--pet":
+        if len(argv) < 2 or argv[1] not in ("on", "off"):
+            _usage()
+            return 2
+        settings.update_pet(enabled=argv[1] == "on")
+        if argv[1] == "on":
+            from mazewallpaper.gui.controller import ensure_pet
+            ensure_pet()
+        print(f"pet {argv[1]}")
         return 0
     if cmd == "--media":
         if len(argv) < 2 or argv[1] not in ("on", "off"):

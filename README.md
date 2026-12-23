@@ -94,6 +94,15 @@ Whatever is playing in Spotify, YouTube, a browser or any other MPRIS player sho
 - **System power profile:** optionally pause while Plasma is in its power-saver profile.
 - **Media widget motion:** *Smooth* eases its bars every frame, which keeps the desktop redrawing at the screen's refresh rate while music plays; *Light* steps them a few times a second for a fraction of the cost; *Still* does not move them at all.
 
+### Desktop pet (opt-in)
+A small pixel creature that lives on your desktop. Switch it on in the *Pet* tab.
+- **Four to choose from:** *Paytak*, a penguin chick, for Linux; *Bip*, a small robot with a screen for a face; *Mino*, the Minotaur as a calf, with Ariadne's ball of yarn; and the *Minotaur* himself. Each one's story is told in the app.
+- **You can play with it:** click it, stroke it, pick it up and throw it, throw its ball. Right-click for the menu: food, a dance, something to watch, and two games: tag with your cursor, and hide and seek, in which the pet runs off, climbs and slips behind a window, below the edge of the screen or under a box. Find it within 75 seconds. Records are kept.
+- **It keeps itself busy.** It works on a laptop, watches a terminal, opens packages, explains its bug to a rubber duck, chats with a small robot, catches bugs, locks its keys in a safe, repairs a computer, finds the way through a labyrinth, reads, drinks coffee, plays the guitar and throws paper planes. While pacman installs something it unpacks the parcel along with it, and when a laptop's battery runs low it gets tired too. These come in random order with quiet spells in between, and none repeats before the rest have been. The rest of the time it wanders, naps, sits about, plays with its ball, and dances a little when music plays. Three temperaments, from calm to playful. When you leave the computer it mostly sleeps.
+- **Your choice where it lives:** *only on the desktop*, where windows cover it, or *on top of windows*, where it climbs onto them and walks along their edges. It hides during fullscreen films and games.
+- **It plays with your windows** when it lives on top of them: it sits on their edges, hides behind them and peeks out, knocks on new ones, holds on while you drag one and falls off if you shake it. Mino lets its yarn down over the edge and the Minotaur bumps into them. It never closes, minimizes or moves a window; a bumped one trembles for a fifth of a second and returns to its exact place, never the one you are using, and this can be switched off.
+- **Runs apart from the desktop,** in its own process. If it fails, Plasma does not notice; while it is off, nothing runs.
+
 ### Interface
 - Frameless window in the shared Maze visual language, OLED dark and light.
 - English and Turkish, switched live from the title bar.
@@ -117,7 +126,7 @@ Whatever is playing in Spotify, YouTube, a browser or any other MPRIS player sho
 
 - **Desktop:** KDE Plasma 6
 - **Python:** 3.11+ with PyQt6 (on Maze Linux, from `maze-python`)
-- **Required:** `qt6-multimedia`, `qt6-declarative`, `plasma-workspace`, `kconfig`
+- **Required:** `qt6-multimedia`, `qt6-declarative`, `plasma-workspace`, `kconfig`, `layer-shell-qt` (the desktop pet)
 - **Optional:** `ffmpeg` (video thumbnails and lock-screen stills), `qt6-multimedia-ffmpeg` (H.264, HEVC, VP9 and AV1 playback)
 
 ---
@@ -218,6 +227,7 @@ The link takes precedence over an installed package. Remove it with `./install-p
 - **The app writes settings and nothing else.** It configures the plugin through Plasma scripting, the same interface `maze-apply-wallpaper` uses. Every desktop it changes is marked with `[MazeLinux] WallpaperApplied=1`, so the login script never resets your choice.
 - **The plugin reads MPRIS through Plasma's own model**, the one the media player widget uses, so Spotify needs no setup. It picks the player itself instead of following Plasma's choice, which tracks the focused window.
 - **The helper exists because the plugin cannot see page addresses.** Plasma's QML MPRIS model does not expose `xesam:url`. The helper fetches the better image into a cache directory, under a name both sides compute: `md5(artUrl + "\n" + title)`.
+- **The pet is a separate process** (`mazewallpaper/pet`). `brain.py` and `windows.py` decide what it does and know nothing about Qt; `app.py` shows it in one see-through layer-shell window that lets every click through except those on the pet. A small KWin script tells it where the cursor and the windows are, which no Wayland program can see by itself. The sprites are drawn by `tools/make_pets.py`.
 - **The lock screen always gets a still** through Plasma's stock Image plugin. A live plugin that failed in the greeter would leave you at a broken lock screen, and the lock screen should not show what you are listening to.
 
 ---
@@ -234,11 +244,13 @@ Maze Wallpaper makes no network requests unless you turn on a feature that needs
 
 There is no account, no analytics, and no telemetry. Media mode reads what is playing locally over D-Bus.
 
+While the desktop pet is on, a KWin script tells it the cursor's position and the position and size of windows. Window titles and contents are never sent, and nothing leaves the computer or is stored.
+
 ---
 
 ## Configuration
 
-The app's own settings are in `~/.config/maze-wallpaper/settings.json`. The plugin's keys live in Plasma's desktop config, where the app writes them. They can also be edited from *Configure Desktop and Wallpaper*.
+The app's own settings are in `~/.config/maze-wallpaper/settings.json`. The plugin's keys live in Plasma's desktop config, where the app writes them. They can also be edited from *Configure Desktop and Wallpaper*. The pet's game records are in `~/.local/share/maze-wallpaper/pet.json`.
 
 | Key | Description |
 |---|---|
@@ -260,6 +272,7 @@ From the command line:
 maze-wallpaper --list                                          # every wallpaper and its id
 maze-wallpaper --apply system:/usr/share/wallpapers/Maze-Path  # set one
 maze-wallpaper --media on                                      # media mode on/off
+maze-wallpaper --pet on                                        # call the desktop pet, or send it away
 ```
 
 ---
@@ -282,15 +295,17 @@ maze-wallpaper: player=Spotify status=2 art=…b273e395… mode=true placement=0
 
 ```bash
 python3 tests/test_core.py
+python3 tests/test_pet.py
 ```
 
 The tests need neither Plasma nor D-Bus. Most cover the places where the app and the plugin must agree:
 
 - every setting must exist in the plugin's `main.xml` and `config.qml`;
 - the cache key for high-resolution covers must match the plugin's formula;
+- the desktop pet, in `tests/test_pet.py`: it never stands still for long, never leaves the screen, follows its windows, comes round to every hobby, and can always be found when it hides;
 - the system wallpaper filter must list only Maze's own packages.
 
-The rest check settings migration, YouTube id parsing, imports that must never leave the library folder, and the two translation tables staying in step. `./build-pkg.sh` also runs `qmllint` on the plugin.
+The rest check settings migration, YouTube id parsing, imports that must never leave the library folder, and the two translation tables staying in step. `./build-pkg.sh` also runs `qmllint` on the plugin and the pet.
 
 ---
 

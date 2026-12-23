@@ -15,7 +15,7 @@
         "License": "GPLv3+",
         "Name": "Maze Wallpaper",
         "Name[tr]": "Maze Duvar Kâğıdı",
-        "Version": "1.5.1",
+        "Version": "1.6.0",
         "Website": "https://github.com/berk-kucuk/maze-wallpaper"
     },
     "X-KDE-ParentApp": "org.kde.plasmashell",

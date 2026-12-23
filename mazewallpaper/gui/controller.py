@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PyQt6.QtCore import (
-    QObject, QProcess, QRunnable, QThreadPool, QTimer, pyqtSignal, pyqtSlot,
+    QFileSystemWatcher, QObject, QProcess, QRunnable, QThreadPool, QTimer, pyqtSignal, pyqtSlot,
 )
 
 from mazewallpaper import PLUGIN_ID
@@ -84,6 +84,21 @@ def ensure_media_helper() -> None:
         QProcess.startDetached(sys.executable, [str(_MAIN_PY), "--media-helper"])
 
 
+def ensure_pet() -> None:
+    """Start the desktop pet unless it is out already. It leaves by itself
+    when it reads that it was switched off."""
+    from mazewallpaper.pet.app import already_running
+
+    if not already_running():
+        # Its own output, or a script that ran `--pet on` would wait for the pet.
+        p = QProcess()
+        p.setProgram(sys.executable)
+        p.setArguments([str(_MAIN_PY), "--pet-run"])
+        p.setStandardOutputFile(QProcess.nullDevice())
+        p.setStandardErrorFile(QProcess.nullDevice())
+        p.startDetached()
+
+
 def _import_many(files: list[str]) -> tuple[list[Wallpaper], list[tuple[str, str]]]:
     added, failed = [], []
     for f in files:
@@ -105,6 +120,7 @@ class Controller(QObject):
     thumb_ready = pyqtSignal(str, str)       # wallpaper id, thumbnail path
     message = pyqtSignal(str, bool)          # text, is_error
     lock_changed = pyqtSignal(bool)
+    pet_changed = pyqtSignal()
     imported = pyqtSignal(str)               # id of the first file added
 
     def __init__(self):
@@ -121,6 +137,10 @@ class Controller(QObject):
         self._push_timer.setSingleShot(True)
         self._push_timer.setInterval(250)
         self._push_timer.timeout.connect(self._push_behaviour)
+
+        # The pet's own menu changes its settings too, from another process.
+        self._watch = QFileSystemWatcher([str(paths.CONFIG_DIR)], self)
+        self._watch.directoryChanged.connect(lambda _p: self._reread_pet())
 
         self.rescan()
         self.sync_current()
@@ -267,6 +287,39 @@ class Controller(QObject):
         self.settings.lock_screen = on
         settings.save(self.settings)
         self.lock_changed.emit(on)
+
+    # ── pet ───────────────────────────────────────────────────────────────
+
+    def _reread_pet(self) -> None:
+        pet = settings.load().pet
+        if pet != self.settings.pet:
+            self.settings.pet = pet
+            self.pet_changed.emit()
+
+    def set_pet(self, **changes) -> None:
+        self._reread_pet()
+        new = replace(self.settings.pet, **changes)
+        if new == self.settings.pet:
+            return
+        self.settings.pet = new
+        settings.save(self.settings)
+        self.pet_changed.emit()
+        if new.enabled:
+            ensure_pet()
+            if "enabled" in changes:
+                # Long enough for it to have come out, or to have given up.
+                QTimer.singleShot(4000, self._check_pet)
+
+    def _check_pet(self) -> None:
+        from mazewallpaper.pet.app import already_running
+
+        if self.settings.pet.enabled and not already_running():
+            self.message.emit(self.t("pet_failed"), True)
+
+    @staticmethod
+    def screen_names() -> list[str]:
+        from PyQt6.QtGui import QGuiApplication
+        return [s.name() for s in QGuiApplication.screens()]
 
     # ── behaviour ─────────────────────────────────────────────────────────
 

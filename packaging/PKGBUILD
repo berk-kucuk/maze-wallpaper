@@ -4,9 +4,9 @@
 # working tree and pins pkgver from mazewallpaper/__init__.py.
 
 pkgname=maze-wallpaper
-pkgver=1.5.1
-pkgrel=2
-pkgdesc="Maze Wallpaper — static, live (video, GIF, scene) and now-playing wallpapers for Maze Linux"
+pkgver=1.6.0
+pkgrel=17
+pkgdesc="Maze Wallpaper — static, live (video, GIF, scene) and now-playing wallpapers, and a desktop pet, for Maze Linux"
 arch=('any')
 url="https://github.com/berk-kucuk/maze-wallpaper"
 license=('GPL-3.0-or-later')
@@ -17,6 +17,7 @@ depends=(
     'plasma-workspace'   # plasmashell, org.kde.taskmanager, the MPRIS QML model
     'qt6-multimedia'     # video wallpapers (FFmpeg backend)
     'qt6-declarative'    # QtQuick.Effects / Particles / Shapes for the scenes
+    'layer-shell-qt'     # the desktop pet's window
     'kconfig'            # kwriteconfig6, for the lock screen
 )
 optdepends=(
@@ -76,6 +77,21 @@ Exec=maze-wallpaper --media-helper
 Icon=maze-wallpaper
 Terminal=false
 NoDisplay=true
+X-KDE-autostart-after=plasmashell
+AUTOSTART
+
+    # The desktop pet. Leaves at once, without loading Qt, while it is off.
+    install -Dm644 /dev/stdin "$pkgdir/etc/xdg/autostart/maze-wallpaper-pet.desktop" << 'AUTOSTART'
+[Desktop Entry]
+Type=Application
+Name=Maze desktop pet
+Name[tr]=Maze masaüstü peti
+Comment=Brings out the desktop pet, if one is switched on in Maze Wallpaper
+Exec=maze-wallpaper --pet-run
+Icon=maze-wallpaper
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
 X-KDE-autostart-after=plasmashell
 AUTOSTART
 

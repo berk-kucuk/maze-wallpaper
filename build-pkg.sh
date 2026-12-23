@@ -40,7 +40,7 @@ info "Building $NAME $VER from working tree"
 
 info "Running tests ..."
 LOG="$(mktemp)"
-if QT_QPA_PLATFORM=offscreen python3 "$ROOT/tests/test_core.py" >"$LOG" 2>&1; then
+if (cd "$ROOT" && QT_QPA_PLATFORM=offscreen python3 -m unittest -v tests/test_core.py tests/test_pet.py) >"$LOG" 2>&1; then
   ok "$(grep -c '\.\.\. ok' "$LOG") tests passed"
 else
   tail -30 "$LOG"; die "Tests failed — see $LOG"
@@ -50,6 +50,7 @@ if command -v qmllint >/dev/null; then
   info "Linting QML ..."
   ( cd "$ROOT/plasma/com.mazelinux.wallpaper/contents/ui" && qmllint *.qml ) \
     || die "qmllint failed"
+  ( cd "$ROOT/mazewallpaper/pet" && qmllint *.qml ) || die "qmllint failed"
 fi
 
 BUILD="$OUT/build"; STAGE="$OUT/stage/$NAME-$VER"

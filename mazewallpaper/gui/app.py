@@ -14,11 +14,21 @@ from mazewallpaper.gui.window import MainWindow
 _SINGLETON_NAME = "maze-wallpaper-singleton"
 
 
-def _activate_running_instance() -> bool:
+def _split_args(argv: list[str]) -> tuple[str, list[str]]:
+    """(page to open, files to import)"""
+    args, page = list(argv), ""
+    if "--page" in args:
+        i = args.index("--page")
+        page = args[i + 1] if i + 1 < len(args) else ""
+        del args[i:i + 2]
+    return page, [a for a in args if not a.startswith("-")]
+
+
+def _activate_running_instance(page: str) -> bool:
     sock = QLocalSocket()
     sock.connectToServer(_SINGLETON_NAME)
     if sock.waitForConnected(300):
-        sock.write(b"show")
+        sock.write(f"show {page}".encode())
         sock.flush()
         sock.waitForBytesWritten(300)
         sock.disconnectFromServer()
@@ -35,7 +45,8 @@ def run() -> int:
     app.setDesktopFileName("maze-wallpaper")
     app.setWindowIcon(app_icon())
 
-    if _activate_running_instance():
+    page, files = _split_args(sys.argv[1:])
+    if _activate_running_instance(page):
         return 0
     QLocalServer.removeServer(_SINGLETON_NAME)
     singleton = QLocalServer()
@@ -50,6 +61,8 @@ def run() -> int:
     def _raise() -> None:
         conn = singleton.nextPendingConnection()
         if conn is not None:
+            if conn.waitForReadyRead(200):
+                window.show_page(bytes(conn.readAll()).decode(errors="replace").partition(" ")[2])
             conn.disconnectFromServer()
         window.showNormal()
         window.raise_()
@@ -59,9 +72,9 @@ def run() -> int:
 
     # Files passed on the command line (e.g. "Open with Maze Wallpaper" from
     # Dolphin) go straight into the library.
-    files = [a for a in sys.argv[1:] if not a.startswith("-")]
     if files:
         controller.import_files(files)
 
+    window.show_page(page)
     window.show()
     return app.exec()
