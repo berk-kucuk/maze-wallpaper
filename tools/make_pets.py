@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import json
 import math
+from functools import partial
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 OUT = Path(__file__).resolve().parent.parent / "mazewallpaper" / "data" / "pets"
 CELL_W, CELL_H = 44, 44          # one frame; feet on the bottom row, centred
@@ -55,15 +56,14 @@ class Grid:
 def outlined(im: Image.Image, colour=OUTLINE) -> Image.Image:
     src = Image.new("RGBA", (im.width + 2, im.height + 2))
     src.paste(im, (1, 1))
+    solid = src.getchannel("A").point(lambda v: 255 if v else 0)
+    near = solid
+    for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        moved = Image.new("L", src.size)
+        moved.paste(solid, (i, j))
+        near = ImageChops.lighter(near, moved)
     out = src.copy()
-    for y in range(src.height):
-        for x in range(src.width):
-            if src.getpixel((x, y))[3]:
-                continue
-            for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                if 0 <= x + i < src.width and 0 <= y + j < src.height and src.getpixel((x + i, y + j))[3]:
-                    out.putpixel((x, y), colour)
-                    break
+    out.paste(colour, mask=ImageChops.subtract(near, solid))
     return out
 
 
@@ -175,7 +175,7 @@ def draw_mino(eyes="open", look=0, legs=(0, 0), dy=0, dx=0, arms="down", mouth="
 
 
 def draw_minotaur(eyes="open", look=0, legs=(0, 0), dy=0, dx=0, arms="down", mouth="smile",
-                  phones=False, pose="stand", back=False, tail=0):
+                  phones=False, pose="stand", back=False, tail=0, angry=False):
     F, FD, M, ML = "#8a5a44", "#64402f", "#33262a", "#4c383b"
     HN, HS, KILT = "#f3ead8", "#c9b898", "#3f5f8f"
     g = Grid(34, 31, 6)
@@ -221,14 +221,11 @@ def draw_minotaur(eyes="open", look=0, legs=(0, 0), dy=0, dx=0, arms="down", mou
         m(13, 16 + y, 1, 1, W)
         g.r(14 + X, 5 + y, 6, 4, M); g.r(15 + X, 9 + y, 3, 1, M)
         for ex in (11, 20):
-            eye(g, ex + X, 10 + y, 3, 4, eyes, look, K)
+            eye(g, ex + X, 10 + y, 3, 4, eyes, look, "#e8281c" if angry else K, "#ffd9a8" if angry else W)
         if eyes in ("open", "angry"):
             m(11, 9 + y, 4, 1, M)
     else:
         g.r(13 + X, 20 + y, 8, 2, M)
-    if phones:
-        g.r(8 + X, 3 + y, 18, 1, COP); m(6, 4 + y, 3, 1, COP); m(5, 8 + y, 4, 7, COP)
-        m(5, 9 + y, 1, 5, COPD); m(7, 5 + y, 1, 3, COP)
     return g.im
 
 
@@ -445,6 +442,252 @@ def draw_robot(eyes="open", look=0, legs=(0, 0), dy=0, dx=0, arms="down", mouth=
     return g.im
 
 
+# Shade and Echo wear cloaks. Both are painted pixel by pixel: a head, and the
+# cloak it sits on, so that the head can move by itself.
+SHADE = {"A": "#22212e", "B": "#14131d", "K": "#07070b", "e": "#13606f", "E": "#60ebf4", "C": COP, "c": COPD}
+ECHO = {"W": "#e8e4d8", "H": "#fcf9f4", "G": "#b3ac9d", "A": "#2d2c35", "B": "#1a1920", "K": "#07070a",
+        "o": "#5e3a0e", "O": "#d79a32", "Y": "#fdd67f", "C": COP, "c": COPD}
+SHADE_ANGRY = SHADE | {"e": "#8c1826", "E": "#ff4353"}
+ECHO_ANGRY = ECHO | {"o": "#9c1f12", "O": "#ff4a2a", "Y": "#ffd9a8"}
+ECHO_LIT = ECHO | {"o": "#c2701a", "O": "#ffc04a", "Y": "#fffbe6"}
+SHADE_HOOD = """
+.........AAAAAAA..........
+.......AAAAAAAAAAA........
+.....AAAAAAAAAAAAAA.......
+....AAAAAAAAAAAAAAAA......
+...AABAAAAAAAAKKKKAAA.....
+..AABAAAAAAABKKKKKKBAA....
+..BBKAAAAAAKKKKKKKKKBA....
+..BKBAAAAAKKKKKKKKKKKA....
+...KAAAAAKKKKKKKKKKKKBA...
+...BAAAAKKKKKKKKKKKKKKA...
+...BAAAAKKKKKKKKKKKKKKA...
+..BAAAAKKKKKKKKKKKKKKKKA..
+..BAAAAKKKKKKKKKKKKKKKKA..
+..BBAAAKKKKKKKKKKKKKKKKA..
+..BBBBABKKKKKKKKKKKKKKAB..
+...BBBBABKKKKKKKKKKKKAB...
+....BBBBAAKKKKKKKKKKAB....
+.....KKBBBAABKKKKKBAK.....
+"""
+SHADE_CLOAK = """
+.....BBBBBBBAAKKBABK......
+....BBBAABBBBBBKBBBBB.....
+....BBAAAAAABBAKBBAAB.....
+...BBAAAAAAABAAKABAAAA....
+...BAAAABAAAAAKKAAAABA....
+..BBAAAABAAAAAKKAAAABA....
+.BBAAAABBAAAAAKKKAAABAA...
+.BBAAAABAAAAAKKKKAAAABA...
+.BBBBABBAAAAAKKKKAAAABB...
+...BBBBBAAAAAKKKKBAAAB....
+......KBAAAAK..KKKAAB.....
+"""
+ECHO_SKULL = """
+.......W...............W...
+......GW...............WG..
+......GWW.............WWG..
+......GWW..WWWWWWWW...WWG..
+......GWWGWWWWWWWWHHWGWWG..
+.......GWGWWWWWWWWWHHWGWG..
+.......GGGWWWWWWWWWWWWWG...
+.......GGWWWWWWWWWWWWWWW...
+......GGGWWWWWWWWWWWWWWW...
+......GGWWWKKKGWWWWGKKGW...
+......GGGWKKKKKWWWWKKKKW...
+......GGGWKKKKKWWWWKKKKW...
+......GGGWKKKKKWWWWKKKKW...
+......GGWWGKKKGWWKWGKKGWG..
+.......GGWWWWWWWKKKWWWWWG..
+........GGWWWWWWKWKWWWWG...
+.........GGGWWWWWWWWWW.....
+...........GWKWWKWWKW......
+............GKWWKWWK.......
+"""
+ECHO_CAPE = """
+......BKKKKKKKKKKKKKKKKK...
+.....BBKKKKKKKKKKKKKKKKB...
+.....BAAKKKKKKKKKKKKKKAA...
+.....BAAAABKKKKKKKKKBAAA...
+......BAAAAABBKKKBBAAAB....
+......BBBAAAAABOBAAAABB....
+.....BBABBBAAAABAAABBAAB...
+.....BAAAABBBBBABBBAAAAB...
+....BBAAABAAAAAKAAAABAAAB..
+....BAAAABAAAAAKAAAABAAAB..
+...BBAAABAAAAABKAAAAABAAA..
+...BAAAABAAAAAKKBAAAABAAAB.
+..BBAAABAAAAABKKKAAAABAAAA.
+..BAABAABAAAAKKKKAAABAAKAA.
+..BB.BABKAAAKKKKKKAAABKA.A.
+"""
+
+
+def stamp(rows: list[list[str]], colours: dict[str, str]) -> Image.Image:
+    im = Image.new("RGBA", (len(rows[0]), len(rows)))
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                im.putpixel((x, y), rgba(colours[ch]))
+    return im
+
+
+def echo_eyes(put, kind: str, look: int) -> None:
+    look = 1 if look > 0 else 0
+    for m, s in ((13, 1), (20, -1)):                # s: towards the middle
+        if kind in ("closed", "happy"):
+            put("o", (m - 1, 12), (m, 12), (m + 1, 12))
+        elif kind == "dizzy":
+            put("O", (m - 1, 10), (m + 1, 10), (m, 11), (m - 1, 12), (m + 1, 12))
+        elif kind == "angry":                       # slanting down to the middle
+            m += look
+            put("o", (m - s, 12), (m, 13), (m + s, 11))
+            put("O", (m - s, 10), (m - s, 11), (m, 12), (m + s, 12), (m + s, 13))
+            put("Y", (m, 11))
+        else:
+            m += look
+            top, end = {"wide": (10, 13), "down": (12, 13)}.get(kind, (11, 12))
+            put("o", (m, top - 1), (m, end + 1), *[(m + i, y) for i in (-1, 1) for y in range(top, end + 1)])
+            put("O", *[(m, y) for y in range(top + 1, end + 1)])
+            put("Y", (m, top))
+
+
+def shade_eyes(put, kind: str, look: int) -> None:
+    """Two lights in the dark. `put` paints only where it is dark."""
+    look = 1 if look > 0 else 0
+    if kind in ("closed", "happy", "dizzy"):
+        for m in (11, 19):
+            if kind == "closed":
+                put("e", (m - 1, 12), (m, 12), (m + 1, 12))
+            elif kind == "happy":
+                put("E", (m - 1, 12), (m, 11), (m + 1, 12))
+            else:
+                put("E", (m - 1, 10), (m + 1, 10), (m, 11), (m - 1, 12), (m + 1, 12))
+        return
+    if kind == "angry":                             # slanting down to the middle
+        for m, s in ((11 + look, 1), (19 + look, -1)):
+            put("e", (m - s, 12), (m, 13), (m + s, 11))
+            put("E", (m - s, 10), (m - s, 11), (m, 11), (m, 12), (m + s, 12), (m + s, 13))
+        return
+    top, end = {"wide": (10, 13), "down": (12, 13), "veiled": (12, 12)}.get(kind, (11, 12))
+    for x, dim in ((11 + look, 10 + look), (18 + look, 20 + look)):
+        put("e", (dim, top), (dim, end), *[(x + i, y) for i in (0, 1) for y in (top - 1, end + 1) if kind != "veiled" or y > end])
+        put("E", *[(x + i, y) for i in (0, 1) for y in range(top, end + 1)])
+
+
+def draw_cloaked(echo: bool, eyes="open", look=0, legs=(0, 0), dy=0, dx=0, arms="down", mouth="smile",
+                 phones=False, pose="stand", back=False, tail=0, veiled=False, lit=False,
+                 angry=False):
+    c = (ECHO_ANGRY if echo else SHADE_ANGRY) if angry else ECHO_LIT if lit else ECHO if echo else SHADE
+    a, body = (blocks(ECHO_SKULL), blocks(ECHO_CAPE)) if echo else (blocks(SHADE_HOOD), blocks(SHADE_CLOAK))
+    left, neck = (7, 25) if echo else (8, 28)       # where they are on the canvas
+    g = Grid(42, 42)
+
+    def p(ch, *at):
+        for x, y in at:
+            if a[y][x] == "K":
+                a[y][x] = ch
+    if back:
+        if echo:                                    # no face, no teeth
+            for y in range(6, 15):
+                a[y][9:23] = "W" * 14
+            a[15:] = [list("." * 9 + "GGWWWWWWWWWW" + "." * 6), *blocks("\n".join(["." * 27] * 3))]
+            for row in body[3:]:
+                row[:] = ["A" if ch in "KO" else ch for ch in row]
+        else:
+            for row in a + body:
+                row[:] = ["A" if ch == "K" else ch for ch in row]
+            for x, y in ((13, 4), (13, 5), (14, 6), (14, 7), (14, 8), (14, 9), (13, 10), (13, 11), (12, 12)):
+                a[y][x] = "B"                       # the fold down the back of its hood
+    else:
+        if veiled:                                  # hood pulled down to its eyes
+            for y in range(4, 12):
+                a[y] = ["A" if ch == "K" else ch for ch in a[y]]
+            a[11] = [ch if not 7 <= x <= 22 else "B" for x, ch in enumerate(a[11])]
+            eyes = "veiled" if eyes in ("open", "wide", "down", "angry") else eyes
+        (echo_eyes if echo else shade_eyes)(p, eyes, look)
+        if echo and mouth == "open":                # the jaw drops
+            a.insert(16, ["K" if 11 <= x <= 20 else "." for x in range(27)])
+    head, cloak = stamp(a, c), stamp(body, c)
+
+    def on(im, x, y):                               # what would stick out is cut off
+        layer = Image.new("RGBA", g.im.size)
+        layer.paste(im, (x, y))
+        g.im.alpha_composite(layer)
+
+    if pose == "lie":
+        flat = cloak.crop(cloak.getbbox()).resize((30, 9), Image.NEAREST)
+        on(flat, 6, 33)
+        on(head, left + dx, 42 - head.height - 1 + min(dy, 0))
+        return g.im
+    y = dy + {"sit": 3, "guard": 2}.get(pose, 0)
+    sit, up = pose == "sit", min(dy, 0)
+    if not sit:
+        spread = 2 if pose == "guard" else 0
+        for x, u in (((16 if echo else 15) - spread, legs[0]), ((25 if echo else 24) + spread, legs[1])):
+            g.r(x, 38 + up - u, 3, 3, c["B"]), g.r(x + 1, 41 + up - u, 2, 1, c["A"]), g.r(x, 41 + up - u, 1, 1, c["B"])
+    if sit and up:                                  # it stretches, its seat stays down
+        on(cloak, left, neck + 3)
+    if tail % 2:                                    # the hem sways
+        hem = cloak.crop((0, cloak.height - 4, cloak.width, cloak.height))
+        cloak.paste(hem, (-1, cloak.height - 4))
+    wide = {"puff": 6 + 2 * (tail % 2), "guard": 5}.get(pose, 0)
+    if wide:
+        cloak = cloak.resize((cloak.width + wide, cloak.height), Image.NEAREST)
+    if arms == "up":
+        for x, s in ((13, -1), (29, 1)):
+            for i in range(7):
+                g.r(x - 2 + s * (i // 2 + 1), 33 + y - i, 4, 2, c["A" if i < 6 else "B"])
+    elif arms == "out":
+        for x, tip in ((8, 7), (29, 34)):
+            g.r(x, 31 + y - tail % 2, 5, 4, c["A"]), g.r(tip, 32 + y - tail % 2, 1, 2, c["B"])
+            g.r(x, 35 + y - tail % 2, 5, 1, c["B"])
+    if pose == "tilt":
+        lean = Image.new("RGBA", (head.width, head.height + 6))
+        for x in range(head.width):
+            lean.paste(head.crop((x, 0, x + 1, head.height)), (x, 3 + round((x - 13) * 0.24)))
+        on(cloak, left, neck + y)
+        on(lean, left + 1, 7 + y)
+    elif pose == "guard":                           # behind its raised cloak
+        on(cloak, left - wide // 2, neck + y)
+        on(head, left + dx, 10 + y + 2)
+        fold = cloak.crop((0, 6, cloak.width, cloak.height))
+        on(fold, left - wide // 2, neck + y + (1 if echo else 3))
+        x, top = left + 2, neck + y + (3 if echo else 1)
+        g.r(x + 2, top - 1, 20, 1, c["B"]), g.r(x, top, 24, 1, c["A"]), g.r(x - 1, top + 1, 26, 1, c["A"])
+        g.r(x - 2, top + 2, 28, 3, c["A"])
+        for i in range(9):                          # its folds fall from the hand that holds it
+            g.r(x + 13 - i // 2, top + i, 1, 1, c["B"]), g.r(x + 16 + i // 3, top + i, 1, 1, c["B"])
+    else:
+        on(cloak, left - wide // 2, neck + y)
+        on(head, left + dx, 10 + y)
+    if sit:
+        for x in (left + 7, left + 15):
+            g.r(x, 39, 4, 2, c["A"]), g.r(x, 41, 4, 1, c["B"])
+    return g.im
+
+
+draw_shade = partial(draw_cloaked, False)
+draw_echo = partial(draw_cloaked, True)
+draw_shade_veiled = partial(draw_cloaked, False, veiled=True)
+draw_echo_lit = partial(draw_cloaked, True, lit=True)
+draw_shade_angry = partial(draw_cloaked, False, angry=True)
+draw_echo_angry = partial(draw_cloaked, True, angry=True)
+
+
+def glitched(im: Image.Image, step: int) -> Image.Image:
+    """A picture falling apart in strips; at step 3 only traces are left."""
+    out = Image.new("RGBA", im.size)
+    for i, y in enumerate(range(0, im.height, 3)):
+        if (i * 5 + step) % 7 < (0, 1, 4)[step - 1]:
+            continue
+        strip = im.crop((0, y, im.width, y + 3))
+        if (i * 3 + step) % 4 == 0:
+            strip.paste(rgba("#60ebf4" if i % 2 else "#2b6f7c"), (0, 0, im.width, 1 + step % 2), strip.crop((0, 0, im.width, 1 + step % 2)))
+        out.paste(strip, (((i * 7) % 5 - 2) * step, y))
+    return out
+
+
 def asleep(draw, breath: int) -> Image.Image:
     """Tucked up in bed: head on a big pillow, and a blanket up to the chin that rises and falls."""
     u = 2 if getattr(draw, "size", 1.0) < 1 else 1      # those drawn in blocks have bedding in blocks
@@ -489,7 +732,9 @@ def animations(draw) -> dict[str, tuple[list[Image.Image], int]]:
         return cell(asleep(draw, breath), 1.0, getattr(draw, "outline", OUTLINE), getattr(draw, "size", 1.0))
     walk = [f(legs=LEGS[i], dy=i % 2, look=1, tail=i % 2) for i in range(4)]
     sway = (-1, 0, 1, 0)
-    return {
+    # Only the pets whose trick it is need these to look like anything.
+    broken = [cell(glitched(draw(), i), 1.0, getattr(draw, "outline", OUTLINE), getattr(draw, "size", 1.0)) for i in (1, 2, 3)]
+    moves = {
         "idle":     ([f(), f(eyes="closed"), f(look=1), f(look=1, tail=1)], 1000),
         "walk":     (walk, 130),
         "run":      ([f(legs=LEGS[i], dy=i % 2, look=1, tail=2 * (i % 2), arms="out", mouth="open") for i in range(4)], 75),
@@ -532,7 +777,27 @@ def animations(draw) -> dict[str, tuple[list[Image.Image], int]]:
                         mouth="open" if i % 4 == 2 else "smile", dx=sway[i % 4], tail=i % 2) for i in range(8)], 170),
         "build":    ([f(eyes="down", look=1, arms="down"), f(look=1, arms="out", dy=1), f(look=1, arms="out")], 330),
         "show":     ([f(eyes="happy", arms="up", mouth="open", tail=i) for i in range(2)], 240),
+        "sentry":   ([f(pose="sit"), f(pose="sit", look=1), f(pose="sit", eyes="down", look=1), f(pose="sit", eyes="closed")], 1000),
+        "guard":    ([f(pose="guard", eyes="wide", look=1), f(pose="guard", eyes="wide", look=1, dx=1)], 260),
+        "tilt":     ([f(pose="tilt"), f(pose="tilt"), f(pose="tilt", eyes="closed"), f(pose="tilt")], 260),
+        "puff":     ([f(pose="puff", eyes="happy", tail=i) for i in range(2)], 130),
+        "glitch":   (broken, 75),
+        "unglitch": (broken[::-1], 75),
+        "glare":    ([f(eyes="angry", look=1), f(eyes="angry", look=1, tail=1)], 420),
+        "wrath":    ([f(eyes="angry", arms="up", mouth="open", pose="puff", dx=(0, 1)[i], tail=i) for i in range(2)], 90),
     }
+    if getattr(draw, "stern", False):           # no headphones, no jumping for joy: a nod has to do
+        nod = [f(), f(dy=1, eyes="closed"), f(dy=1, eyes="closed"), f()]
+        moves |= {
+            "happy": (nod, 260),
+            "sleep": ([f(pose="sit", eyes="closed"), f(pose="sit", eyes="closed", dy=1)], 1300),     # upright, never in a bed
+            "love":  ([f(eyes="closed"), f(eyes="closed", tail=1)], 600),
+            "joy":   ([f(pose="sit"), f(pose="sit", eyes="closed")], 260),
+            "show":  ([f(arms="up", tail=i) for i in range(2)], 240),
+            "run":   ([f(legs=LEGS[i], dy=i % 2, look=1, tail=i % 2) for i in range(4)], 85),
+            "dance": (nod, 260), "strum": (nod, 260),      # they do neither
+        }
+    return moves
 
 
 # ── small things that go with the pets ───────────────────────────────────────
@@ -569,9 +834,27 @@ def props() -> dict[str, Image.Image]:
     out["heart"] = art(".rr.rr.\nrwrrrrr\nrrrrrrr\n.rrrrr.\n..rrr..\n...r...", {"r": "#ee6a72", "w": "#ffd0d0"})
     out["note"] = art("..www\n..w.w\n..w..\n.ww..\nwww..\n.w...", {"w": W})
     out["zzz"] = art("wwww\n..w.\n.w..\nwwww", {"w": "#c9cad3"})
+    out["anger"] = art("..r.r..\n..r.r..\nrrr.rrr\n.......\nrrr.rrr\n..r.r..\n..r.r..", {"r": "#ff4a3d"})
     out["star"] = art("..y..\n.yyy.\nyyyyy\n.yyy.\n..y..", {"y": "#ffd76a"})
     out["bang"] = art("ww\nww\nww\n..\nww", {"w": W})
     out["dust"] = art(".ww.\nwwww\n.ww.", {"w": "#9a9ca8"}, outline=False)
+    out["cookie"] = art("..bbbb..\n.bbbdbb.\nbbdbbbbb\nbbbbbdbb\nbdbbbbbb\nbbbbdbbb\n.bdbbbb.\n..bbbb..", {"b": "#d9a066", "d": "#5a3620"})
+    out["cookie2"] = art("........\n.bb.....\nbbdb....\nbbbbb...\nbdbbbb..\nbbbbdbbb\n.bdbbbb.\n..bbbb..", {"b": "#d9a066", "d": "#5a3620"})
+    amber = {"y": "#ffd98a", "o": "#eda63a", "d": "#a9661c"}
+    out["amber"] = art("...yy...\n..yyoo..\n.yyoooo.\n.yooood.\n.yooood.\n.ooooodd\n..oood..\n...dd...", amber)
+    out["amber2"] = art("........\n........\n.y......\n.yo..o..\n.yoooo..\n.oooood.\n..oood..\n...dd...", amber)
+    # Echo's sparks: letters nobody has read for a long time.
+    for i, rows in enumerate(("y.y\nyyy\n.y.\n.y.\nyyy", "yyy\ny..\ny.y\n..y\nyyy", ".y.\nyyy\n.y.\ny.y\ny.y")):
+        out[f"rune{i}"] = art(rows, {"y": "#ffc86a"})
+        out[f"ember{i}"] = art(rows, {"y": "#ff5a36"})
+    # What stays behind for a moment where Shade was: every other pixel of it.
+    still = draw_shade(look=1)
+    still = still.crop(still.getbbox())
+    out["shadow"] = Image.new("RGBA", still.size)
+    for y in range(still.height):
+        for x in range(still.width):
+            if (x + y) % 2 == 0 and still.getpixel((x, y))[3]:
+                out["shadow"].putpixel((x, y), rgba("#4a4766"))
     out.update(toys())
     return out
 
@@ -702,6 +985,91 @@ def toys() -> dict[str, Image.Image]:
     for i in range(2):
         paint(f"battery{i}", 18, 9, (0, 0, 16, 9, W), (1, 1, 14, 7, dark), (16, 3, 2, 3, W), *([(2, 2, 3, 5, red)] if i else []))
     paint("box", 30, 18, (0, 0, 30, 18, wood), (0, 0, 30, 1, "#d6a46e"), (28, 1, 2, 17, woodd), (0, 17, 30, 1, woodd), (7, 1, 15, 15, dark), *logo(8, 2))
+    # For the three grave ones; see pet/stern.py.
+    blade = [(3, 4, 3, 6, steeld), (1, 3, 2, 8, steel), (0, 2, 1, 10, W)]
+    paint("axe", 13, 22, (6, 0, 1, 22, wood), *blade, *[(13 - x - w, y, w, h, c) for x, y, w, h, c in blade], (5, 5, 3, 4, "#4c5268"), (6, 6, 1, 2, COP), (6, 19, 1, 3, woodd))
+    out["axeh"] = out["axe"].rotate(-90, expand=True)
+    paint("block", 13, 9, (0, 0, 13, 9, "#6a7190"), (0, 0, 13, 1, "#98a0b8"), (0, 8, 13, 1, "#434960"), (12, 1, 1, 8, "#4c5268"), (3, 3, 4, 1, "#5a6078"), (8, 6, 2, 1, "#5a6078"))
+    cyan, dim, night = "#60ebf4", "#1f5663", "#14131d"
+    paint("print", 6, 2, (0, 0, 2, 2, "#8a86b8"), (4, 0, 2, 2, "#8a86b8"), outline=False)
+    for i, c in enumerate((dim, cyan)):                 # a relay on the way through Tor
+        paint(f"relay{i}", 9, 9, (2, 0, 5, 9, c), (0, 2, 9, 5, c), (1, 1, 7, 7, c), (2, 2, 5, 5, night), (3, 3, 3, 3, c), (4, 4, 1, 1, night if i else c))
+    paint("bit", 3, 3, (0, 0, 3, 3, cyan), (1, 1, 1, 1, W), outline=False)
+    for i in range(4):                                  # unreadable, and different every time
+        paint(f"cipher{i}", 23, 9, (0, 0, 23, 9, night), *[(2 + 4 * n + x, 2 + y, 1, 1, cyan if (n + i) % 3 else "#3aa3b2")
+              for n in range(5) for y in range(5) for x in range(3) if (n * 7 + i * 5 + y * 3 + x * x * (i + 2) + y * x) % 5 < 3])
+    leather, gold = "#5a2f2a", "#d79a32"
+    paint("tome0", 17, 11, (0, 1, 17, 10, leather), (8, 1, 1, 10, "#3f1f1c"), (0, 1, 2, 2, gold), (15, 1, 2, 2, gold), (0, 9, 2, 2, gold), (15, 9, 2, 2, gold), (3, 4, 3, 3, gold), (11, 4, 3, 3, gold))
+    paint("tome1", 17, 13, (0, 3, 17, 10, leather), (1, 2, 7, 9, page), (9, 2, 7, 9, page), (8, 3, 1, 10, "#3f1f1c"), (8, 0, 5, 8, page), (9, 2, 3, 1, ink))
+    chest = [(0, 7, 22, 11, "#4a3a34"), (0, 7, 22, 1, "#6a544a"), (0, 16, 22, 2, "#33272a"), (3, 7, 2, 11, steeld), (17, 7, 2, 11, steeld)]
+    paint("chest0", 22, 18, *chest, (1, 0, 20, 5, "#4a3a34"), (1, 0, 20, 1, "#6a544a"), (3, 5, 16, 2, dark), (6, 4, 4, 3, page), (12, 4, 3, 3, blue))
+    shut = [*chest, (0, 3, 22, 4, "#5a463d"), (1, 2, 20, 1, "#6a544a"), (3, 2, 2, 5, steeld), (17, 2, 2, 5, steeld)]
+    paint("chest1", 22, 18, *shut, (9, 6, 4, 5, steel), (10, 8, 2, 2, dark))
+    paint("chest2", 22, 18, *shut, (8, 5, 6, 7, gold), (9, 6, 4, 5, "#3a2418"), (10, 7, 2, 1, "#fdd67f"), (10, 9, 2, 1, "#fdd67f"))
+    stone, stonel, stoned = "#6a7190", "#98a0b8", "#434960"
+    fire, ember, glow = "#ff9a3c", "#e2552a", "#ffe08a"
+    for i in range(4):                                  # the gate, coming down
+        bars = 2 + 6 * i
+        paint(f"gate{i}", 26, 28, *[(x, 4, 2, bars, steeld) for x in (6, 10, 14, 18)], *[(5, y, 16, 1, steel) for y in range(4, 4 + bars, 5)],
+              *[(x, 4 + bars, 1, 1, steel) for x in (6, 10, 14, 18)],
+              (0, 0, 5, 28, stone), (21, 0, 5, 28, stone), (0, 0, 26, 5, stone), (0, 0, 26, 1, stonel), (0, 9, 5, 1, stoned), (0, 18, 5, 1, stoned),
+              (21, 13, 5, 1, stoned), (21, 22, 5, 1, stoned), (12, 1, 2, 4, stoned))
+    paint("anvil", 20, 12, (0, 0, 18, 4, steeld), (0, 0, 18, 1, steel), (17, 1, 3, 2, steeld), (6, 4, 7, 4, "#454a5c"), (3, 8, 13, 4, steeld), (3, 11, 13, 1, "#3b4050"))
+    paint("hot", 11, 2, (0, 0, 11, 2, fire), (2, 0, 6, 1, glow), outline=False)
+    paint("hammer0", 9, 13, (4, 4, 1, 9, wood), (0, 0, 9, 5, steeld), (0, 0, 9, 1, steel), (4, 11, 1, 2, woodd))
+    out["hammer1"] = out["hammer0"].rotate(-90, expand=True)
+    disc = [(0, 0, 5, 11, stone), (0, 0, 5, 1, stonel), (0, 10, 5, 1, stoned), (1, 4, 2, 3, stoned)]
+    paint("bar", 38, 11, (4, 5, 30, 1, steel), *disc, *[(x + 33, y, w, h, c) for x, y, w, h, c in disc])
+    for n, c, sign in (("good", ok, ((3, 5, 1, 1), (4, 6, 1, 1), (5, 5, 1, 1), (6, 4, 1, 1), (7, 3, 1, 1))),
+                       ("bad", "#e8453c", ((3, 3, 1, 1), (7, 3, 1, 1), (4, 4, 1, 1), (6, 4, 1, 1), (5, 5, 1, 1), (4, 6, 1, 1), (6, 6, 1, 1), (3, 7, 1, 1), (7, 7, 1, 1)))):
+        paint(f"packet_{n}", 11, 11, (0, 0, 11, 11, "#20242f"), (0, 0, 11, 1, c), (0, 10, 11, 1, c), (0, 0, 1, 11, c), (10, 0, 1, 11, c), *[(*r, c) for r in sign])
+    stand = [(4, 9, 2, 19, "#454a5c"), (1, 26, 8, 2, steeld), (2, 7, 6, 3, steeld)]
+    paint("torch0", 10, 28, *stand)
+    paint("torch1", 10, 28, *stand, (3, 3, 4, 4, ember), (4, 1, 2, 4, fire), (4, 4, 2, 2, glow))
+    paint("torch2", 10, 28, *stand, (2, 4, 5, 3, ember), (3, 2, 3, 4, fire), (6, 0, 1, 2, ember), (4, 4, 2, 2, glow))
+    eyeball = [(0, 2, 15, 9, "#c9cedb"), (0, 2, 15, 1, W), (0, 10, 15, 1, "#8d93a6"), (3, 11, 9, 3, steeld), (2, 3, 9, 7, "#1a1c24")]
+    paint("cam0", 16, 14, *eyeball, (3, 4, 6, 5, "#7c1f1f"), (4, 5, 4, 3, "#ff4a3d"), (4, 5, 1, 1, W), (13, 4, 1, 1, "#ff4a3d"))
+    paint("cam1", 16, 14, *eyeball, (3, 6, 6, 1, "#3c4050"), (13, 4, 1, 1, "#3c4050"))
+    bin_ = [(0, 8, 20, 14, "#2b2f3d"), (0, 8, 20, 4, "#454b60"), (2, 9, 16, 1, "#14131d"), (16, 13, 2, 1, cyan), (0, 21, 20, 1, "#1d202b")]
+    for i in range(4):                                  # paper in at the top, strips at the bottom
+        paint(f"shred{i}", 20, 22, *([(5, 2 * i, 10, 9 - 2 * i, page), (7, 2 * i + 2, 6, 1, ink)] if i < 3 else []), *bin_,
+              *[(3 + 3 * n, 14, 1, 2 * i + (n % 2) * (i > 0), page) for n in range(5) if i])
+    for i in range(2):                                  # a way through the dark
+        paint(f"portal{i}", 14, 34, (4, 0, 6, 34, dim), (2, 2, 10, 30, dim), (0, 7, 14, 20, dim), (4, 1, 6, 32, cyan), (2, 4, 10, 26, cyan), (1, 8, 12, 18, cyan),
+              (4, 3, 6, 28, night), (3, 6, 8, 22, night), *[((5, 8)[(n + i) % 2], 6 + 5 * n, 2, 1, dim) for n in range(5)])
+    lines = [(3, 3, 8, 1, ink), (3, 5, 6, 1, ink), (3, 7, 8, 1, ink), (3, 9, 5, 1, ink)]
+    paint("note0", 14, 13, (0, 0, 14, 13, page), *lines)
+    paint("note1", 14, 13, (0, 4, 14, 9, page), (3, 7, 8, 1, ink), (3, 9, 5, 1, ink), (0, 3, 14, 2, "#3a2a22"), (1, 1, 3, 2, ember), (6, 0, 2, 3, fire), (10, 1, 3, 2, ember), (6, 2, 2, 1, glow))
+    paint("note2", 14, 13, (1, 9, 11, 4, page), (1, 8, 11, 2, "#3a2a22"), (2, 6, 3, 2, ember), (6, 4, 3, 4, fire), (7, 6, 1, 2, glow), (10, 7, 2, 1, ember))
+    paint("note3", 14, 13, (3, 11, 3, 1, "#3a2a22"), (7, 12, 4, 1, "#3a2a22"), (5, 9, 1, 1, ember), (9, 10, 1, 1, ember), outline=False)
+    amber, amberd = "#fdc65f", "#6b4a1e"
+    nodes = ((2, 3), (2, 10), (2, 17), (12, 0), (12, 7), (12, 14), (12, 21), (22, 6), (22, 14))
+    for i in range(4):                                  # a thought running through a small network
+        layer = lambda x: (x - 2) // 10
+        wires = [(ax + 3 + k, round(ay + 1 + (by - ay) * k / 7), 1, 1, amberd if layer(ax) != i - 1 else "#c98a35")
+                 for ax, ay in nodes for bx, by in nodes if bx - ax == 10 for k in range(8)]
+        paint(f"mind{i}", 27, 25, *wires, *[(x, y, 3, 3, amber if layer(x) < i else amberd) for x, y in nodes])
+    disk = [(0, 0, 13, 18, "#3a3f52"), (0, 0, 13, 1, steeld), (0, 17, 13, 1, "#23262f"), (2, 14, 6, 1, steeld)]
+    for i in range(5):
+        paint(f"disk{i}", 13, 18, *disk, (2, 3, 9, 9, "#14131d"), *[(3 + 4 * (n % 2), 8 - 4 * (n // 2), 3, 3, amber) for n in range(i)], (10, 14, 1, 1, ok if i == 4 else amber))
+    paint("cube", 4, 4, (0, 0, 4, 4, amber), (0, 0, 4, 1, glow))
+    for i in range(4):                                  # the chronicle, line by line
+        paint(f"scroll{i}", 18, 15, (1, 1, 16, 13, page), (0, 0, 18, 2, "#d9c9a4"), (0, 13, 18, 2, "#d9c9a4"), (0, 0, 1, 2, "#a08a5c"), (17, 0, 1, 2, "#a08a5c"), (0, 13, 1, 2, "#a08a5c"), (17, 13, 1, 2, "#a08a5c"),
+              *[(3, 4 + 3 * n, (12, 9, 11)[n], 1, "#6d5a3a") for n in range(i)])
+    paint("quill", 7, 9, (0, 7, 1, 2, "#3a3f52"), (1, 5, 1, 2, W), (2, 3, 2, 2, W), (3, 1, 3, 2, W), (5, 0, 2, 2, "#c9cedb"))
+    for i in range(4):
+        up, down = 3 - i, i
+        paint(f"glass{i}", 13, 19, (0, 0, 13, 2, wood), (0, 17, 13, 2, wood), (2, 2, 9, 5, "#3b4356"), (3, 7, 7, 1, "#3b4356"), (5, 8, 3, 3, "#3b4356"), (3, 11, 7, 1, "#3b4356"), (2, 12, 9, 5, "#3b4356"),
+              *([(3, 7 - up, 7, up, amber)] if up else []), *([(6, 8, 1, 6, amber)] if 0 < i < 3 else []), *([(3, 17 - down, 7, down, amber)] if down else []))
+    for n, c in (("doc0", None), ("doc1", ok), ("doc2", "#e8453c")):
+        paint(n, 11, 14, (0, 0, 11, 14, page), (8, 0, 3, 3, ink), (2, 3, 5, 1, ink), (2, 5, 7, 1, ink), (2, 7, 6, 1, ink), *([(3, 9, 5, 4, c), (4, 10, 3, 2, W if c == ok else "#7c1f1f")] if c else []))
+    paint("beam", 13, 1, (0, 0, 13, 1, amber), outline=False)
+    # The three stones of Echo's trial, dark and lit.
+    big = ("y.y\nyyy\n.y.\n.y.\nyyy", "yyy\ny..\ny.y\n..y\nyyy", ".y.\nyyy\n.y.\ny.y\ny.y")
+    for i, rows in enumerate(big):
+        cells = [(x, y) for y, row in enumerate(rows.split("\n")) for x, ch in enumerate(row) if ch == "y"]
+        for n, ground, c in (("stone", "#2c2e3a", "#8a6a3a"), ("lit", "#6b4a1e", "#ffe6a0"), ("wrong", "#5a1c1a", "#ff6a55")):
+            paint(f"{n}{i}", 12, 14, (1, 0, 10, 14, ground), (0, 1, 12, 12, ground), (1, 0, 10, 1, "#434658" if n == "stone" else c), *[(3 + 2 * x, 2 + 2 * y, 2, 2, c) for x, y in cells])
     out["plane0"] = art("ww..........\nwwwww.......\nswwwwwww....\n.sswwwwwwww.\n..ssssssswww\n....sss.....", {"w": W, "s": "#b6bac8"})
     out["plane1"] = art("w...........\nwwww........\nswwwwwww....\n.sswwwwwwww.\n..ssssssswww\n...sss......", {"w": W, "s": "#b6bac8"})
     out["spark"] = art("..y..\n..w..\nywwwy\n..w..\n..y..", {"w": W, "y": yel}, outline=False)
@@ -710,15 +1078,26 @@ def toys() -> dict[str, Image.Image]:
 
 draw_penguin.outline = rgba("#5a6480")      # a light edge: it is black, and so are many wallpapers
 draw_penguin.size = draw_robot.size = 0.75    # as tall as the others: a block is 1.5 pixels
+draw_minotaur_angry = partial(draw_minotaur, angry=True)
+draw_minotaur_angry.chin = 22
+draw_shade.outline = draw_shade_veiled.outline = draw_shade_angry.outline = rgba("#4a4960")      # so are they
+draw_echo.outline = draw_echo_lit.outline = draw_echo_angry.outline = rgba("#4b4950")
 # In bed: how far down the head goes, in pixels of the drawing.
 draw_penguin.chin, draw_robot.chin, draw_mino.chin, draw_minotaur.chin = 24, 21, 18, 22
-PETS = {"penguin": draw_penguin, "robot": draw_robot, "mino": draw_mino, "minotaur": draw_minotaur}
+for d in (draw_shade, draw_shade_veiled, draw_shade_angry, draw_echo, draw_echo_lit, draw_echo_angry):
+    d.chin, d.stern = 18, True
+draw_minotaur.stern = draw_minotaur_angry.stern = True
+PETS = {"penguin": draw_penguin, "robot": draw_robot, "mino": draw_mino, "minotaur": draw_minotaur,
+        "shade": draw_shade, "echo": draw_echo}
+# How a pet looks while something is going on; see Pet.guise in pet/brain.py.
+GUISES = {"shade_veiled": draw_shade_veiled, "echo_lit": draw_echo_lit,
+          "minotaur_angry": draw_minotaur_angry, "shade_angry": draw_shade_angry, "echo_angry": draw_echo_angry}
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    manifest: dict = {"cell": [CELL_W, CELL_H], "dense": DENSE, "animations": {}, "pets": list(PETS), "props": {}}
-    for name, draw in PETS.items():
+    manifest: dict = {"cell": [CELL_W, CELL_H], "dense": DENSE, "animations": {}, "pets": list(PETS), "guises": list(GUISES), "props": {}}
+    for name, draw in (PETS | GUISES).items():
         anims = animations(draw)
         cols = max(len(frames) for frames, _ in anims.values())
         sheet = Image.new("RGBA", (cols * CELL_W * DENSE, len(anims) * CELL_H * DENSE))

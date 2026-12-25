@@ -86,7 +86,7 @@ def profile_of(b: "Behaviour") -> str:
 
 # The desktop pet (mazewallpaper/pet). Not part of Behaviour: the pet is its own
 # process and reads this file, so Plasma never needs to know about it.
-PET_CHARACTERS = ("penguin", "robot", "mino", "minotaur")
+PET_CHARACTERS = ("penguin", "robot", "mino", "minotaur", "shade", "echo")
 PET_SIZES = (2, 3, 4, 5)            # screen pixels per pixel of the drawing
 PET_CALM, PET_NORMAL, PET_PLAYFUL = 0, 1, 2
 

@@ -103,6 +103,8 @@ Window {
             }
         }
 
+        Item { id: shadows; anchors.fill: parent }     // behind the pet
+
         // Behind a window only the part beyond its edge is drawn. A window
         // cannot really be in front of the pet and behind it at once.
         Item {
@@ -120,6 +122,7 @@ Window {
                 x: pet.px - width / 2 - parent.x
                 y: pet.py - height + pet.size - parent.y
                 mirror: pet.flip
+                opacity: pet.opacity
                 smooth: false
             }
         }
@@ -161,7 +164,10 @@ Window {
         Image {
             id: p
             property string kind
-            property real driftX: (Math.random() - 0.5) * 26
+            // Shade's shadow stays where it was left.
+            readonly property bool still: kind === "shadow"
+            property real driftX: still ? 0 : (Math.random() - 0.5) * 26
+            opacity: still ? 0.45 : 1
             readonly property var box: pet.props[kind] || [0, 0]
             source: "image://pet/prop/" + kind + "/0/" + pet.pixels
             width: box[0] * pet.size
@@ -169,10 +175,10 @@ Window {
             smooth: false
             ParallelAnimation {
                 running: true
-                NumberAnimation { target: p; property: "y"; to: p.y + ({ dust: -10, spark: 6 }[p.kind] ?? -46); duration: 1000; easing.type: Easing.OutQuad }
+                NumberAnimation { target: p; property: "y"; to: p.y + ({ dust: -10, spark: 6, shadow: 0 }[p.kind] ?? -46); duration: 1000; easing.type: Easing.OutQuad }
                 NumberAnimation { target: p; property: "x"; to: p.x + p.driftX; duration: 1000 }
                 SequentialAnimation {
-                    PauseAnimation { duration: ["dust", "spark"].includes(p.kind) ? 100 : 550 }
+                    PauseAnimation { duration: p.still ? 0 : ["dust", "spark"].includes(p.kind) ? 100 : 550 }
                     NumberAnimation { target: p; property: "opacity"; to: 0; duration: 420 }
                 }
                 onFinished: p.destroy()
@@ -182,7 +188,7 @@ Window {
     Connections {
         target: pet
         function onEffect(kind, x, y) {
-            const o = puff.createObject(effects, { kind: kind });
+            const o = puff.createObject(kind === "shadow" ? shadows : effects, { kind: kind, mirror: kind === "shadow" && pet.flip });
             o.x = x - o.width / 2;
             o.y = y - o.height / 2;
         }
@@ -258,23 +264,27 @@ Window {
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16; height: 1; color: "#2a2a2a" }
                 }
 
-                Entry { cmd: "tag"; label: win.tr("pet_menu_tag") }
-                Entry { cmd: "hide"; label: win.tr("pet_menu_hide") }
-                Entry { cmd: "ball"; label: win.tr("pet_menu_ball"); mark: pet.ballOut ? "✓" : "" }
+                Entry { cmd: "tag"; label: win.tr("pet_menu_tag"); visible: !pet.stern }
+                Entry { cmd: "hide"; label: win.tr("pet_menu_hide"); visible: !pet.stern }
+                Entry { cmd: "ball"; label: win.tr("pet_menu_ball"); mark: pet.ballOut ? "✓" : ""; visible: !pet.stern }
+                Entry { cmd: "trial"; label: pet.stern ? win.tr("pet_menu_trial_" + pet.character) : ""; visible: pet.stern }
+                Entry { cmd: "vigil"; label: win.tr("pet_menu_vigil"); visible: pet.stern }
                 Line {}
                 Entry { cmd: "feed"; label: win.tr("pet_menu_feed") }
                 Entry { cmd: "trick"; label: win.tr("pet_menu_trick") }
-                Entry { cmd: "dance"; label: win.tr("pet_menu_dance") }
+                Entry { cmd: "dance"; label: win.tr("pet_menu_dance"); visible: !pet.stern }
+                Entry { cmd: "provoke"; label: win.tr("pet_menu_provoke"); visible: pet.stern }
                 Entry { cmd: "nap"; label: win.tr("pet_menu_nap") }
                 Line {}
-                Row {
+                Grid {
                     x: 6
+                    columns: 3
                     spacing: 4
                     Repeater {
-                        model: ["penguin", "robot", "mino", "minotaur"]
+                        model: ["penguin", "robot", "mino", "minotaur", "shade", "echo"]
                         Rectangle {
                             required property string modelData
-                            width: 51; height: 58
+                            width: 66; height: 54
                             radius: 8
                             color: face.containsMouse ? "#262626" : "transparent"
                             border.color: pet.character === modelData ? "#f0f0f0" : "transparent"

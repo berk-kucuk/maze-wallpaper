@@ -35,6 +35,7 @@ from PyQt6.QtQuick import QQuickImageProvider  # noqa: E402
 from mazewallpaper.core import media, paths, settings  # noqa: E402
 from mazewallpaper.gui.i18n import t as _t  # noqa: E402
 from mazewallpaper.pet.brain import MOVING, Pet, Win, World  # noqa: E402
+from mazewallpaper.pet.signals import Effort, GuardAlerts, Privacy  # noqa: E402
 
 # In the user's own runtime directory: a bare name would land in /tmp, where
 # one user's pet would keep everyone else's from starting.
@@ -58,13 +59,13 @@ def already_running() -> bool:
 
 
 class Sprites(QQuickImageProvider):
-    """image://pet/<character>/<animation>/<frame>/<scale> and
+    """image://pet/<character or guise>/<animation>/<frame>/<scale> and
     image://pet/prop/<name>/0/<scale>, enlarged without smoothing."""
 
     def __init__(self, manifest: dict):
         super().__init__(QQuickImageProvider.ImageType.Image)
         self.manifest = manifest
-        self.sheets = {n: QImage(str(DATA / f"{n}.png")) for n in [*manifest["pets"], "props"]}
+        self.sheets = {n: QImage(str(DATA / f"{n}.png")) for n in [*manifest["pets"], *manifest["guises"], "props"]}
         self._cache: dict[str, QImage] = {}
 
     def requestImage(self, key: str, _size: QSize):
@@ -223,6 +224,7 @@ class PetApp(QObject):
         self._bubble = ""
         self._state: tuple = ()
         self._shown = True
+        self.privacy, self.effort, self.guard = Privacy(), Effort(), GuardAlerts()
         self.pet = Pet(self.cfg.character, self.cfg.size, self.world)
         self.pet.records.update({k: v for k, v in self.records.best.items() if k in ("tag", "hide_time")})
 
@@ -377,12 +379,18 @@ class PetApp(QObject):
             self.world.music = any(p.status == "Playing" for p in media.players())
 
     def _check_system(self) -> None:
-        """Two things the pet takes part in: packages being installed, and a
-        battery running out. Both are read from files anybody may read."""
+        """Things the pet takes part in: packages being installed and a battery
+        running out, and for Shade and Echo what signals.py tells. All are
+        read from files the user may read; nobody else's are looked for."""
         if self.pet.paused:
             return
         self.pet.updating = PACMAN_LOCK.exists()
         self.pet.low_battery = battery_low()
+        self.world.private = self.cfg.character == "shade" and self.privacy.on()
+        self.world.thinking = self.cfg.character == "echo" and self.effort.on()
+        if self.cfg.character == "echo" and self.guard.new():
+            self.pet.alert()
+            self._soon()
 
     # ── the loop ──────────────────────────────────────────────────────────
 
@@ -434,7 +442,8 @@ class PetApp(QObject):
             things.append({"name": f"ball{int(p.t * 2) % 8}", "x": round(line[2]), "y": round(line[3] + 2 * r)})
         clip = p.clip()
         state = (shown, p.anim, frame, round(p.x), round(p.drawn_y), p.facing, things,
-                 [round(v) for v in clip] if clip else [], [round(v) for v in line] if line else [], fronts)
+                 [round(v) for v in clip] if clip else [], [round(v) for v in line] if line else [], fronts,
+                 f"{p.character}_{p.guise}" if p.guise else p.character, p.opacity)
         if state != self._state:
             self._state = state
             self.changed.emit()
@@ -473,6 +482,8 @@ class PetApp(QObject):
                     region = region.intersected(QRegion(*(int(v) for v in clip))).united(QRegion(-10, -10, 1, 1))
                 if p.box():
                     region = region.united(QRegion(*(int(v) for v in p.box())))
+                for b in p.stone_boxes():
+                    region = region.united(QRegion(*(int(v) for v in b)))
                 if p.ball:
                     r = p.ball.r * 1.4
                     region = region.united(QRegion(int(p.ball.x - r), int(p.ball.y - 2 * r), int(2 * r), int(2 * r)))
@@ -547,6 +558,12 @@ class PetApp(QObject):
             p.do_something()
         elif name == "dance":
             p.dance()
+        elif name == "trial":
+            p.start_trial()
+        elif name == "vigil":
+            p.vigil()
+        elif name == "provoke":
+            p.provoke(3.0)
         elif name == "nap":
             p.nap()
         elif name == "above":
@@ -575,7 +592,7 @@ class PetApp(QObject):
     @pyqtProperty(str, notify=changed)
     def source(self):
         s = self._state
-        return f"image://pet/{self.cfg.character}/{s[1]}/{s[2]}/{self._pixels()}" if s else ""
+        return f"image://pet/{s[10]}/{s[1]}/{s[2]}/{self._pixels()}" if s else ""
 
     @pyqtProperty(float, notify=changed)
     def px(self): return self._state[3] if self._state else 0
@@ -597,6 +614,9 @@ class PetApp(QObject):
 
     @pyqtProperty(int, notify=changed)
     def frontCount(self): return len(self._state[9]) if self._state else 0
+
+    @pyqtProperty(float, notify=changed)
+    def opacity(self): return self._state[11] if self._state else 1.0
 
     @pyqtProperty("QVariantList", notify=changed)
     def clipped(self): return self._state[7] if self._state else []
@@ -626,6 +646,9 @@ class PetApp(QObject):
 
     @pyqtProperty(str, notify=configured)
     def language_(self): return self.language
+
+    @pyqtProperty(bool, notify=menu_changed)
+    def stern(self): return self.pet.stern
 
     @pyqtProperty(bool, notify=menu_changed)
     def menuOpen(self): return self._menu

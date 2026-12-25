@@ -11,9 +11,12 @@ import random
 from collections import deque
 from dataclasses import dataclass, field
 
+from mazewallpaper.pet.cloaked import Cloaked
 from mazewallpaper.pet.hide import HideAndSeek
-from mazewallpaper.pet.hobbies import BUSY, HOBBIES, SEAT, Hobbies
+from mazewallpaper.pet.hobbies import BUSY, SCENES, SEAT, Hobbies
 from mazewallpaper.pet.windows import LOOSE, WindowPlay
+from mazewallpaper.pet.stern import MUTE, RAGE, Stern
+from mazewallpaper.pet.trials import Trials
 
 # The pet should feel solid: it falls fast, hardly bounces, and a throw carries
 # it an arm's length rather than across the screen.
@@ -21,7 +24,7 @@ GRAVITY = 4400.0
 FALL_MAX = 2600.0
 THROW, THROW_MAX = 0.4, 950.0
 CALM, NORMAL, PLAYFUL = 0, 1, 2
-FOOD = {"robot": ("ram", "cell"), "penguin": ("fish",)}     # the others like berries
+FOOD = {"robot": ("ram", "cell"), "penguin": ("fish",), "shade": ("cookie",), "echo": ("amber",)}   # the others like berries
 SLIDE_ROOM = 34 + 92 + 20    # the run-up, the slide and some to spare
 MOVING = 16      # delay_ms() while something moves; the window uses the screen's own rate
 _PACE = {CALM: 2.4, NORMAL: 1.0, PLAYFUL: 0.55}
@@ -63,6 +66,8 @@ class World:
     cursor: tuple[float, float] | None = None
     music: bool = False
     activity: int = NORMAL
+    private: bool = False        # an anonymous session; see signals.py
+    thinking: bool = False       # a local model or the processor is hard at work
     rect = Win                  # for windows.py, which cannot import this module
 
 
@@ -104,7 +109,7 @@ class Critter:
     dir: int = 1
 
 
-class Pet(WindowPlay, HideAndSeek, Hobbies):
+class Pet(WindowPlay, HideAndSeek, Hobbies, Cloaked, Stern, Trials):
     def __init__(self, character: str, scale: int, world: World, rng: random.Random | None = None):
         self.world = world
         self.rng = rng or random.Random()
@@ -155,6 +160,9 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         self._string_end: tuple[float, float] | None = None
         self._init_windows()
         self._init_hobbies()
+        self._init_cloaked()
+        self._init_stern()
+        self._init_trials()
 
     # ── sizes ─────────────────────────────────────────────────────────────
 
@@ -195,9 +203,10 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             over.append(win)
         return segs
 
-    def open_floor(self) -> list[tuple[float, float]]:
-        """Where on its ground the pet can be seen. Above windows: everywhere."""
-        g = self.ground or Seg(0, self.world.w, self.world.h)
+    def open_floor(self, g: Seg | None = None) -> list[tuple[float, float]]:
+        """Where on its ground, or this one, the pet can be seen. Above
+        windows: everywhere."""
+        g = g or self.ground or Seg(0, self.world.w, self.world.h)
         ranges = [(max(g.x0, self.half), min(g.x1, self.world.w - self.half))]
         if g.id and not g.dock:
             ranges = [(g.x0 + self.half * 0.4, g.x1 - self.half * 0.4)]
@@ -226,6 +235,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         self.anim_t = 0.0
 
     def _emit(self, kind: str, dx: float = 0.0, dy: float = 0.0) -> None:
+        if self.stern and kind in MUTE:
+            return
         self.fx.append((kind, self.x + dx * self.scale, self.y - self.height + dy * self.scale))
 
     def _every(self, seconds: float) -> bool:
@@ -262,17 +273,24 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             return self.start("tag", anim="run")
         if self.game == "hide":
             return self._hide_next()
+        if self.game == "trial":
+            return self._trial_next()
         if self.snacks:
             return self.start("tosnack", 20, "run")
         if self.news():
             return None
-        if wd.music and not self._had_music:         # the music has just begun
+        if wd.music and not self._had_music and not self.stern:         # the music has just begun
             self._had_music = True
             return self.dance()
         self._had_music = wd.music
+        if self.cross:
+            return self._brood()
         if self.ball and not self.ball.held and not self.ball.resting:
             return self._fetch()
-        if away and rng.random() < 0.6:
+        guard = self.character == "echo"             # on duty: it only sleeps when sent to bed
+        if away and guard and rng.random() < 0.6:
+            return self._look_around(rng.uniform(20, 40))
+        if away and not guard and rng.random() < 0.6:
             return self.start("sleep", rng.uniform(40, 90))
 
         floor = self.open_floor()
@@ -283,17 +301,18 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             "hobby": 6.0 if self.clock >= self._hobby_at else 0.0,
             "rest": 3.2,
             "idle": 1.4, "walk": 3.6, "run": 0.9, "sit": 1.0, "stretch": 0.6, "spin": 0.4, "back": 0.3,
-            "hop": 0.3, "sleep": {CALM: 0.9, NORMAL: 0.5, PLAYFUL: 0.15}.get(wd.activity, 0.5),
+            "hop": 0.3, "sleep": 0.0 if guard else {CALM: 0.9, NORMAL: 0.5, PLAYFUL: 0.15}.get(wd.activity, 0.5),
             "dance": 1.6 if wd.music and self.clock - self._danced > 60 else 0.0,
             "travel": 4.0 if ways else 0.0,
             "ball": 1.0 if self.ball else (0.5 if wd.activity else 0.15),
-            "charge": 1.6 if self.character == "minotaur" else 0.0,
             "holo": 1.6 if self.character == "robot" else 0.0,
             "slide": 1.6 if self.character == "penguin" and self._slide_way() else 0.0,
             "curious": 1.8 if near else 0.0,
         }
-        extra = self._window_options()
-        options.update(extra)
+        if self.stern:                       # none of that: these have their own ways
+            options = self._stern_options(ways, options["sleep"])
+        extra, cloaked = self._window_options(), self._cloaked_options()
+        options.update(extra | cloaked)
         for name in self._recent:
             options[name] = options.get(name, 0) * 0.12
         pick = rng.choices(list(options), list(options.values()))[0]
@@ -319,6 +338,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             pick = "walk"
         if pick in extra:
             self._do_window(pick)
+        elif pick in cloaked:
+            self._do_cloaked(pick)
         elif pick == "walk":
             self._walk_to(self.x + max(-420, min(420, somewhere(60) - self.x)))
         elif pick == "run":
@@ -346,10 +367,12 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             way = rng.choice(self._slide_way())
             self._walk_to(self.x + way * 34 * self.scale, run=True)
             self.then = "slide"
-        elif pick == "charge":
-            self.facing = rng.choice((-1, 1))
-            self._ram = None
-            self.start("charge", 6)
+        elif pick in ("dare", "stalk", "study"):
+            self._do_cursor(pick)
+        elif pick == "prowl":
+            self._prowl()
+        elif pick == "scout":
+            self._look_around(rng.uniform(5, 9))
         elif pick == "idle":
             self.start("idle", rng.uniform(1.2, 2.8) * pace)
         elif pick == "dance":
@@ -357,7 +380,7 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         elif pick == "sit":
             self.start("sit", rng.uniform(2.5, 5) * pace)
         elif pick == "sleep":
-            self.start("stretch", 0.76, then="nap")
+            self.start("sit" if self.stern else "stretch", 0.76, then="nap")
         else:   # stretch, spin, back
             self.start(pick, {"stretch": 1.5, "spin": 0.88, "back": 1.4 * pace}[pick])
 
@@ -379,6 +402,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
                           vx=self.facing * 90.0, vy=-260.0, own=own)
 
     def toggle_ball(self) -> None:
+        if self.stern:
+            return
         if self.ball:
             self.fx.append(("dust", self.ball.x, self.ball.y - self.ball.r))
             self.ball = None
@@ -401,6 +426,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         self.start("sleep", self.rng.uniform(25, 45))
 
     def dance(self) -> None:
+        if self.stern:
+            return
         self._danced = self.clock
         self.start("dance", self.rng.uniform(6, 10))
 
@@ -427,6 +454,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         self._cursor_moved = self.clock
 
     def press(self, x: float, y: float) -> bool:
+        if self.game == "trial" and self._press_stone(x, y):
+            return True
         b = self.ball
         if b and math.hypot(x - b.x, y - (b.y - b.r)) < b.r * 1.5:
             b.held, b.own = True, False
@@ -488,14 +517,19 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         elif self.act == "held":
             self.vx, self.vy = vx, vy
             self.start("air", anim="fall")
+            self.provoke(1.5 if math.hypot(vx, vy) > 400 else 0.6)
         else:
             self.poke()
 
     def poke(self) -> None:
         """A plain click. What happens depends on how much it is bothered."""
         self._clicks.append(self.clock)
+        if self.game == "trial":
+            return self._trial_poke()
         if self.game or self.act == "air":
             return
+        if self.stern:
+            return self._stern_poke()
         if self.act == "gasp":
             return
         if self.act == "lurk":
@@ -523,7 +557,7 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
     def hover(self, x: float, y: float) -> None:
         """The mouse passing over with no button down: stroking its fur."""
         s = self._stroke
-        if not self.hits(x, y) or self._press or self.game or self.act in LOOSE + ("air",):
+        if not self.hits(x, y) or self._press or self.game or self.act in LOOSE + ("air", "vanish", "appear") + RAGE:
             s[4] = None
             return
         if self.clock - s[3] > 0.7 or s[4] is None:
@@ -536,6 +570,8 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             s[2] = d
         s[3], s[4] = self.clock, x
         if s[1] >= 2 and s[0] > 24 * self.scale:
+            if self.stern:
+                return self._stern_stroke()
             if self.act != "love":
                 self.start("love", 1.0)
             self.t = 0.0             # goes on for as long as the stroking does
@@ -556,6 +592,7 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         self.clock += dt
         self.t += dt
         self.anim_t += dt
+        self._cool(dt)
         self._notice()
         self.paused = self.out_of_sight()
         if self.game and any(w.full for w in self.world.windows):
@@ -587,6 +624,7 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
                 self._stand()
                 if self.act != "air":
                     self._move(step)
+        self._leave_shadow()
         self._think()
 
     def _fly(self, dt: float) -> None:
@@ -674,12 +712,16 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
         hard = self.vy
         self.y, self.vx, self.vy = s.y, 0.0, 0.0
         self._attach(s)
-        if hard > 900:                # it has some weight
+        if hard > 900 and self.character != "shade":      # it has some weight
             self.fx.append(("dust", self.x - self.half * 0.8, self.y - 4))
             self.fx.append(("dust", self.x + self.half * 0.8, self.y - 4))
         if self.then == "slam":
             return self._slam()
-        if hard > 2500:
+        if self.stern and hard > 2500 and self._press is None:
+            self.provoke(0.6)
+        if self._settle():
+            return None
+        if hard > 2500 and not self.stern:
             for dx in (-10, 0, 10):
                 self._emit("star", dx, 2)
             self.start("dizzy", 2.4)
@@ -765,11 +807,21 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
                     self.facing = -self._ram[1]
                     self._bump(self._ram[0], self.facing, 0)
                 self._ram = None
-                self._emit("star", self.facing * 8, 6)
-                self._emit("star", 0, 0)
-                self.vx, self.vy = -self.facing * 160.0, -560.0
-                self.ground = self._ground_win = None
-                self.start("air", anim="fall", then="stars")
+                self._dust()                 # the wall gave way, not he
+                self.start("idle", self.rng.uniform(1.0, 1.8))
+            elif self._every(0.12):
+                self.fx.append(("dust", self.x - self.facing * self.half, self.y - 4))
+        elif self.act == "rush":
+            self._rush(dt)
+        elif self.act == "stalk":
+            self._stalk(dt)
+        elif self.act == "rite":
+            self._rite(dt)
+        elif self.act == "storm":
+            cur = self.world.cursor
+            if cur is None or self._go(cur[0], 105 * S, dt):
+                if self.act == "storm":
+                    self.t = self.dur + 1
             elif self._every(0.12):
                 self.fx.append(("dust", self.x - self.facing * self.half, self.y - 4))
         elif self.act == "fetch" and self.ball:
@@ -797,7 +849,7 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
                 self.start("eat", 1.8)
         elif self.act == "tag":
             self._chase(dt)
-        elif self.act in HOBBIES:
+        elif self.act in SCENES:
             self._hobby_step(dt)
 
     def _kick(self, b: Thing) -> None:
@@ -930,6 +982,15 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             # A new ball or snack gets its attention at once.
             if self.snacks or (self.ball and not self.ball.resting and not self.ball.held):
                 self.t = self.dur + 1
+        if a in ("sentry", "scout", "vigil"):
+            self._keep_watch()
+        elif a in ("dare", "paw") and self._every(0.35):
+            self._face_cursor()
+            self.fx.append(("dust", self.x - self.facing * self.half, self.y - 4))
+        elif a == "mark" and self._every(0.3):
+            win = self._on_window()
+            if win:
+                self.fx.append((f"rune{self.rng.randrange(3)}", win.x + win.w * min(1.0, self.t / 3), win.y))
         if a in ("air", "held", "tag"):
             return
         if self.ball and self.ball.own and self.ball.age > 26 and a != "fetch":
@@ -947,25 +1008,30 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             if self.game == "tag":
                 return self.start("tag", anim="run")
             return self._hide_next()
-        if a in HOBBIES:
+        if a in SCENES:
             return self._hobby_done(a)
         if a == "eat":
             self._emit("heart", 0, 0)
+            self.anger = 0.0                 # food settles most things
             return self.start("happy", 1.0)
         if a == "gasp":
             return self.start("air", anim="fall")
+        if a == "vanish":
+            return self._pop_up() if self.game == "trial" else self._loom() if self._looming else self._reappear()
         if a == "yarn" and self.ball is None and self._string_end and self.rng.random() < 0.35:
             x, y = self._string_end          # oops
             self.ball = Thing("ball", x, y + 6 * self.scale, 6.0 * self.scale, own=True)
             return self.start("surprise", 0.7)
         if a == "sleep" and self.dur > 1:
-            return self.start("stretch", 1.1)
+            return self.start("idle" if self.stern else "stretch", 1.1)
         if then == "gameover":
             self.game = None
             return self.choose()
         if then == "tuck" and self.game == "hide":
             return self._tuck_in()
         if then and self._window_next(then):
+            return None
+        if then and self._stern_next(then):
             return None
         if then == "nap":
             pace = _PACE.get(self.world.activity, 1.0)
@@ -1010,9 +1076,11 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             if self._blink_at > self.anim_t + 6:
                 self._blink_at = self.anim_t + 2.0
             return 2 + int(self.anim_t * 1.6) % 2
+        if self.anim == "sentry":
+            return self._sentry_frame()
         a = animations[self.anim]
         i = int(self.anim_t * 1000 / a["ms"])
-        return min(i, a["frames"] - 1) if self.anim in ("land", "stretch") else i % a["frames"]
+        return min(i, a["frames"] - 1) if self.anim in ("land", "stretch", "glitch", "unglitch") else i % a["frames"]
 
     def delay_ms(self) -> int:
         """How long until the next update. Moving needs every frame;
@@ -1021,14 +1089,14 @@ class Pet(WindowPlay, HideAndSeek, Hobbies):
             return 1500
         ball_moving = self.ball is not None and (self.ball.held or not self.ball.resting)
         if self.act in ("air", "held", "walk", "fetch", "tosnack", "charge", "slide", "tag", "climb",
-                        "yarn", "gasp", "cling") \
+                        "yarn", "gasp", "cling", "storm", "rush", "stalk") \
                 or ball_moving or self.critter or any(not s.resting for s in self.snacks):
             return MOVING
         if self.act == "sleep":
             return 450
-        if self.act == "sit":
+        if self.act in ("sit", "sentry", "scout", "vigil"):
             return 200
-        if self.act in BUSY or (self.act in HOBBIES and min(self.t, self.dur - self.t) < 0.45):
+        if self.act in BUSY or (self.act in SCENES and min(self.t, self.dur - self.t) < 0.45):
             return MOVING
         if self.act in ("lurk", "tucked") and self._lurk["phase"] not in ("wait", "move", "creep"):
             return 70 if self.act == "tucked" and self._lurk["phase"] == "still" and self._lurk["out"] == 0.3 else MOVING

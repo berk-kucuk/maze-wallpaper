@@ -4,8 +4,8 @@
 # working tree and pins pkgver from mazewallpaper/__init__.py.
 
 pkgname=maze-wallpaper
-pkgver=1.6.0
-pkgrel=17
+pkgver=1.7.0
+pkgrel=4
 pkgdesc="Maze Wallpaper — static, live (video, GIF, scene) and now-playing wallpapers, and a desktop pet, for Maze Linux"
 arch=('any')
 url="https://github.com/berk-kucuk/maze-wallpaper"

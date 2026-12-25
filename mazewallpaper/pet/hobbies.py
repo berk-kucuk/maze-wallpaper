@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 
+from mazewallpaper.pet.stern import AT_UPDATES, OWN, SMOOTH
+
 # name: (seconds, animation, needs the floor or a panel, room in front in pixels of the drawing)
 HOBBIES = {
     "laptop": ((9, 20), "lap", False, 0), "read": ((9, 22), "hold", False, 0),
@@ -18,7 +20,9 @@ HOBBIES = {
     "map": ((9, 9), "build", True, 42), "bug": ((12, 12), "surprise", True, 110),
     "plane": ((0.7, 0.7), "fish", True, 120),
 }
-BUSY = ("bug", "vault")                 # need every frame
+# With what only one of the grave ones does.
+SCENES = HOBBIES | {k: v for own in OWN.values() for k, v in own.items()}
+BUSY = ("bug", "vault", *SMOOTH)                 # need every frame
 SEAT = {"laptop": 8, "duck": 8, "read": 8, "guitar": 8}     # done on a pouffe, this high
 SHORT = {"robot": 5, "penguin": 4}      # and this much higher for them
 QUIET = {0: 1.5, 1: 1.0, 2: 0.45}      # by temperament: the pause between two scenes
@@ -46,7 +50,7 @@ class Hobbies:
         g = self.ground
         if g is None:
             return False
-        _, _, floor, room = HOBBIES[name]
+        _, _, floor, room = SCENES[name]
         if floor and g.id and not g.dock:
             return False
         return max(self._room(1), self._room(-1)) >= room * self.scale
@@ -58,14 +62,14 @@ class Hobbies:
                     self._bag.remove(name)
                     return name
             # All that are left cannot be done here. Begin again with the rest.
-            fresh = [n for n in HOBBIES if n not in self._bag]
+            fresh = [n for n in OWN.get(self.character, HOBBIES) if n not in self._bag]
             self.rng.shuffle(fresh)
             self._bag = fresh + self._bag
         return None
 
     def begin(self, name: str) -> None:
         S, rng = self.scale, self.rng
-        (lo, hi), anim, _, room = HOBBIES[name]
+        (lo, hi), anim, _, room = SCENES[name]
         if room and self._room(self.facing) < room * S:
             self.facing = -self.facing
         f = self.facing
@@ -90,7 +94,16 @@ class Hobbies:
 
     def news(self) -> bool:
         """Something going on in the system it takes part in."""
-        if self.updating and self._can("install") and not self._hb.get("done"):
+        if self._alarmed():
+            self._on_guard()
+            return True
+        if self.stern and self.updating != self._saw_update:
+            self._saw_update = self.updating
+            scene = AT_UPDATES.get(self.character)
+            if self.updating and scene and self._can(scene):
+                self.begin(scene)
+                return True
+        if self.updating and not self.stern and self._can("install") and not self._hb.get("done"):
             self.begin("install")
             self._hb["real"], self.dur = True, 1800.0
             return True
@@ -105,7 +118,7 @@ class Hobbies:
 
     def presence(self) -> float:
         """0 to 1: the things of a scene come and go softly."""
-        if self.act not in HOBBIES:
+        if self.act not in SCENES:
             return 1.0
         k = min(1.0, self.t / 0.35, max(0.0, self.dur - self.t) / 0.35)
         return k * k * (3 - 2 * k)
@@ -123,6 +136,7 @@ class Hobbies:
     def _hobby_step(self, dt: float) -> None:
         a, t, S, hb = self.act, self.t, self.scale, self._hb
         f = hb.get("f", self.facing)
+        self._own_step(dt)
         if a == "guitar" and self._every(0.65):
             self._emit("note", self.rng.choice((-14, 14)), 6)
         elif a == "laptop":
@@ -186,6 +200,8 @@ class Hobbies:
         if box:
             bx, by = self.hide["box"]
             out.append(("box", bx, by, True, False))
+        self._own_scene(put)
+        out += self._trial_scene()
         if a in SEAT:
             put("pouffe", 0, 0, front=False)
             if self._low:
@@ -260,5 +276,5 @@ class Hobbies:
         elif a == "holo":
             put(f"holo{min(3, int(t / 0.45)) if t % 1.7 > 0.12 else 4}", 0, 27)
         elif a == "tired":
-            put(f"battery{int(t * 1.5) % 2}", 0, {"minotaur": 31}.get(self.character, 27))
+            put(f"battery{int(t * 1.5) % 2}", 0, 32 if self.stern else 27)
         return out

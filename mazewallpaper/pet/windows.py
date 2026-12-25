@@ -62,7 +62,9 @@ class WindowPlay:
                 out["stomp"] = 1.8
         if self.character == "minotaur" and self._rammable():
             out["ram"] = 2.2
-        if self._in_front():
+        if self.stern:                  # no dangling legs, no knocking
+            out.pop("dangle", None)
+        elif self._in_front():
             out["knock"] = 0.8
         return out
 
@@ -97,12 +99,14 @@ class WindowPlay:
             return
         self._known |= new
         if len(new) > 1 or not self.world.above or self.game or self.snacks or self.clock < self._curious_at \
-                or self.act not in ("idle", "walk", "sit", "dangle", "back", "spin", "stretch"):
+                or self.act not in ("idle", "walk", "sit", "dangle", "back", "spin", "stretch", "sentry", "scout", "vigil"):
             return
         self._curious_at = self.clock + CURIOUS_EVERY
         self._look_at = new.pop()
         win = self._win(self._look_at)
         self.facing = 1 if win.x + win.w / 2 > self.x else -1
+        if self.stern:                  # takes note of it, no more
+            return self.start("idle", self.rng.uniform(2, 3.5))
         self._emit("bang", 0, 2)
         self.start("surprise", 0.7, then="inspect")
 
@@ -145,6 +149,10 @@ class WindowPlay:
             self.ground = self._ground_win = None
             self.vx = 260.0 if dx > 0 else -260.0
             self.vy = -600.0
+            if self.stern:
+                self.start("air", anim="fall")
+                self.provoke(1.6)
+                return
             self._emit("bang", 0, 2)
             self.start("air", anim="fall", then="stars")
 
@@ -155,6 +163,8 @@ class WindowPlay:
         have noticed."""
         self.ground = self._ground_win = None
         self.vx = self.vy = 0.0
+        if self.stern:
+            return self.start("air", anim="fall")
         self._emit("bang", 0, 2)
         self.start("gasp", 0.85, "surprise")
 

@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,8 +20,10 @@ from PyQt6.QtGui import QImage  # noqa: E402
 
 from mazewallpaper.core import paths, settings  # noqa: E402
 from mazewallpaper.gui.i18n import STRINGS  # noqa: E402
-from mazewallpaper.pet.brain import CALM, FOOD, NORMAL, PLAYFUL, Pet, Win, World  # noqa: E402
-from mazewallpaper.pet.hobbies import HOBBIES  # noqa: E402
+from mazewallpaper.pet.brain import CALM, FOOD, NORMAL, PLAYFUL, Pet, Seg, Win, World  # noqa: E402
+from mazewallpaper.pet.hobbies import HOBBIES, SCENES  # noqa: E402
+from mazewallpaper.pet.stern import OWN  # noqa: E402
+from mazewallpaper.pet.signals import Effort, GuardAlerts, Privacy  # noqa: E402
 
 DATA = ROOT / "mazewallpaper" / "data" / "pets"
 MANIFEST = json.loads((DATA / "pets.json").read_text())
@@ -164,7 +167,7 @@ class WindowPlay(unittest.TestCase):
         return w
 
     def test_every_trick_happens_by_itself(self):
-        for character, trick in (("penguin", "slide"), ("robot", "holo"), ("mino", "yarn"), ("minotaur", "aim")):
+        for character, trick in (("penguin", "slide"), ("robot", "holo"), ("mino", "yarn"), ("minotaur", "aim"), ("shade", "lurk")):
             p, w = self.on(character)
             p.world.windows = [replace(w, y=600, h=440)]
             seen = set()
@@ -174,7 +177,8 @@ class WindowPlay(unittest.TestCase):
                 if int(p.clock) % 20 == 0:
                     p.cursor(1800, 100)
             run(p, 1500, each=note)
-            self.assertLessEqual({"dangle", "lurk", "climb", trick}, seen, character)
+            sits = set() if character in OWN else {"dangle"}         # the grave ones do not swing their legs
+            self.assertLessEqual({"lurk", "climb", trick} | sits, seen, character)
 
     def test_holds_on_and_is_shaken_off(self):
         p, w = self.on()
@@ -439,18 +443,19 @@ class HobbyTime(unittest.TestCase):
 
             def note(p):
                 time[p.act] = time.get(p.act, 0) + p.delay_ms() / 1000
-                if p.act in HOBBIES and p.t < 0.1 and (not seen or seen[-1] != p.act):
+                if p.act in SCENES and p.t < 0.1 and (not seen or seen[-1] != p.act):
                     seen.append(p.act)
                 if int(p.clock) % 60 == 0:
                     p.cursor(1500, 100)
                 for name, *_ in p.scene():
                     self.assertIn(name, MANIFEST["props"])
             run(p, 4000, each=note)
-            self.assertEqual(set(HOBBIES), set(seen), character)
+            own = OWN.get(character, HOBBIES)
+            self.assertEqual(set(own), set(seen), character)
             total = sum(time.values())
             self.assertLess(time.get("dance", 0) / total, 0.15, character)
             self.assertLess(time.get("sleep", 0) / total, 0.12, character)
-            busy = sum(time.get(h, 0) for h in HOBBIES) / total
+            busy = sum(time.get(h, 0) for h in own) / total
             self.assertTrue(0.1 < busy < 0.4, (character, busy))      # and quiet in between
             self.assertGreater((time.get("idle", 0) + time.get("sit", 0)) / total, 0.2, character)
 
@@ -489,6 +494,445 @@ class HobbyTime(unittest.TestCase):
         p = pet()
         p.low_battery = True
         self.assertTrue(run(p, 90, until=lambda p: p.act == "tired"))
+
+
+class Cloaks(unittest.TestCase):
+    """Shade and Echo."""
+    WINS = [Win("a", 300, 400, 700, 500), Win("b", 800, 250, 900, 600)]
+
+    def test_shade_is_elsewhere_after_a_click(self):
+        dock = Win("p", 0, 1036, 1920, 44, dock=True)
+        for seed in range(20):
+            above = seed % 2 == 0
+            p = pet("shade", seed=seed, windows=[*self.WINS, dock] if seed % 3 else [], above=above)
+            p.start("idle", 5)
+            x, y = p.x, p.y
+            click(p)
+            self.assertEqual((p.act, p.anim), ("vanish", "glitch"))
+            click(p)                                     # too late, it is on its way
+            self.assertTrue(run(p, 1, until=lambda p: p.act == "appear"), seed)
+            self.assertGreater(abs(p.x - x) + abs(p.y - y), 500, seed)
+            self.assertTrue(0 <= p.x <= 1920 and p.y <= 1080)
+            spot = p.x, p.y
+            self.assertTrue(run(p, 1, until=lambda p: p.act == "idle"), seed)
+            self.assertEqual((p.x, p.y), spot, seed)     # really stands there
+
+    def test_shade_leaves_shadows_and_no_dust(self):
+        p = pet("shade")
+        kinds = []
+        p.fx.clear()
+        p._walk_to(p.x + 400)
+        run(p, 3, each=lambda p: (kinds.extend(k for k, *_ in p.fx), p.fx.clear()))
+        p.ground, p.y, p.vy = None, 500, 0
+        p.start("air", anim="fall")
+        run(p, 1, each=lambda p: (kinds.extend(k for k, *_ in p.fx), p.fx.clear()))
+        self.assertIn("shadow", kinds)
+        self.assertNotIn("dust", kinds)
+
+    def test_guises(self):
+        for name, sign, guise in (("shade", "private", "veiled"), ("echo", "thinking", "lit")):
+            p = pet(name)
+            p.start("idle", 5)
+            self.assertEqual((p.guise, p.opacity), ("", 1.0))
+            setattr(p.world, sign, True)
+            self.assertEqual(p.guise, guise)
+            self.assertIn(f"{name}_{guise}", MANIFEST["guises"])
+            self.assertEqual(p.opacity, 0.5 if name == "shade" else 1.0)
+            p.character = "mino"
+            self.assertEqual((p.guise, p.opacity), ("", 1.0))
+
+    def test_shade_fades_and_comes_back(self):
+        p = pet("shade")
+        p.start("fade", 5, "idle")
+        least = [1.0]
+        run(p, 5.2, each=lambda p: least.__setitem__(0, min(least[0], p.opacity)))
+        self.assertEqual((least[0], p.opacity), (0.15, 1.0))
+
+    def test_their_own_ways(self):
+        for name, own in (("shade", {"fade"}), ("echo", {"sentry", "scout"})):
+            p, seen = pet(name, windows=self.WINS, above=True), set()
+            run(p, 900, each=lambda p: seen.add(p.act))
+            self.assertLessEqual(own, seen, name)
+
+    def test_echo_never_dozes_off_by_itself(self):
+        for above in (False, True):
+            p, seen = pet("echo", windows=self.WINS, above=above), set()
+            run(p, 2500, each=lambda p: seen.add(p.act))      # the user is long gone
+            self.assertNotIn("sleep", seen)
+        p.nap()
+        self.assertEqual(p.act, "sleep")
+
+    def test_echo_follows_the_cursor(self):
+        p = pet("echo")
+        p.start("sentry", 20)
+        for x, facing in ((p.x - 400, -1), (p.x + 400, 1)):
+            p.cursor(x, 100)
+            p.update(0.05)
+            self.assertEqual((p.facing, p.frame(MANIFEST["animations"])), (facing, 1))
+
+    def test_echo_answers_a_click_differently_each_time(self):
+        p, last = pet("echo"), None
+        for _ in range(12):
+            p.start("idle", 9)
+            click(p)
+            self.assertIn(p.act, ("tilt", "puff", "runes"))
+            self.assertNotEqual(p.act, last)
+            last = p.act
+            run(p, 14)                                   # its patience comes back
+
+    def test_echo_takes_cover(self):
+        p = pet("echo")
+        p.start("idle", 9)
+        p.alert()
+        self.assertEqual((p.act, p.guise), ("guard", "lit"))
+        self.assertIn("pet_say_guard", [k for k, _ in p.say])
+        self.assertTrue(run(p, 8, until=lambda p: p.act != "guard"))
+        # Mid-air there is no taking cover; it does so once it can.
+        p.ground, p.y = None, 500
+        p.start("air", anim="fall")
+        p.alert()
+        self.assertEqual(p.act, "air")
+        self.assertTrue(run(p, 20, until=lambda p: p.act == "guard"))
+        p = pet("mino")
+        p.start("idle", 9)
+        p.alert()
+        self.assertEqual(p.act, "idle")
+
+
+class Temper(unittest.TestCase):
+    """The Minotaur, Shade and Echo."""
+    WINS = Cloaks.WINS
+
+    def test_never_silly(self):
+        """No dancing, ball, hearts or games, whatever is asked of them."""
+        for name in OWN:
+            p, seen, kinds = pet(name, windows=self.WINS, above=True, music=True), set(), set()
+            p.dance()
+            p.toggle_ball()
+            self.assertIsNone(p.ball)
+
+            def note(p):
+                seen.add(p.act)
+                kinds.update(k for k, *_ in p.fx)
+                p.fx.clear()
+                if int(p.clock) % 50 == 0:
+                    p.cursor(p.rng.uniform(0, 1920), 500)
+            run(p, 2500, each=note)
+            self.assertFalse(seen & {"dance", "fetch", "spin", "dizzy", "dangle", "knock", "love", "tag", *HOBBIES}, name)
+            self.assertFalse(kinds & {"heart", "note", "star"}, name)
+            self.assertFalse(seen & {"glare", "wrath", "loom", "shun", "storm"}, name)      # not without a reason
+            self.assertLessEqual({"scout", *OWN[name]}, seen, name)
+            self.assertNotIn("anger", kinds, name)
+
+    def test_patience_runs_out(self):
+        for name, ends in (("minotaur", ["storm", "wrath"]), ("shade", ["loom"]), ("echo", ["wrath", "shun"])):
+            p, seen = pet(name), []
+            p.cursor(p.x + 500, 900)
+            p.start("idle", 9)
+            click(p)
+            self.assertNotEqual(p.act, "glare")          # one is all right
+
+            def note(p):
+                if not seen or seen[-1] != p.act:
+                    seen.append(p.act)
+            for _ in range(9):
+                p.press(p.x, p.y - 40)
+                p.release(p.x, p.y - 40)
+                run(p, 0.5, each=note)
+            run(p, 9, each=note)
+            for act in ["glare", *ends]:
+                self.assertIn(act, seen, name)
+            self.assertIn(f"{name}_angry", MANIFEST["guises"])
+            self.assertEqual(p.guise, "angry", name)
+            run(p, 60)
+            self.assertEqual((p.anger, p.guise), (0.0, ""), name)
+
+    def test_shade_comes_to_the_cursor(self):
+        p = pet("shade")
+        p.cursor(1500, 1000)
+        p.x = 200
+        p.provoke(3)
+        self.assertTrue(run(p, 2, until=lambda p: p.act == "loom"))
+        self.assertLess(abs(p.x - 1500), 100)
+        self.assertEqual(p.facing, 1 if p.x < 1500 else -1)
+
+    def test_thrown_it_answers_once_it_stands(self):
+        for name in OWN:
+            p = pet(name)
+            p.provoke(1.0)
+            p.ground, p.y = None, 400
+            p.start("air", anim="fall")
+            p.provoke(1.0)
+            self.assertEqual(p.act, "air")
+            self.assertTrue(run(p, 3, until=lambda p: p.act == "glare"), name)
+
+    def test_food_settles_it(self):
+        p = pet("minotaur")
+        p.provoke(1.5)
+        run(p, 3)
+        p.feed()
+        self.assertTrue(run(p, 40, until=lambda p: p.act == "happy"))
+        self.assertEqual((p.anger, p.guise), (0.0, ""))
+
+    def test_stroking_is_put_up_with_briefly(self):
+        for name, first, last in (("minotaur", "love", "glare"), ("echo", "love", "glare"), ("shade", "vanish", "")):
+            p, seen = pet(name), []
+            p.start("idle", 30)
+            x, y = p.x, p.y - 40
+            for i in range(90):
+                p.hover(x + (24 if i % 2 else -24), y)
+                p.update(0.05)
+                seen.append(p.act)
+                if p.act in (last, "vanish"):
+                    break
+            self.assertEqual(next(a for a in seen if a != "idle"), first, name)
+            self.assertEqual(seen[-1], last or first, name)
+
+    def test_the_playful_ones_have_no_temper(self):
+        p = pet("mino")
+        self.assertFalse(p.provoke(9))
+        self.assertEqual((p.anger, p.guise), (0.0, ""))
+
+
+class Trial(unittest.TestCase):
+    """The serious ones and the user."""
+    WINS = Cloaks.WINS
+
+    def begin(self, name, **world):
+        p = pet(name, **world)
+        p.x, p.y, p.ground = 900, 1080, Seg(0, 1920, 1080)
+        p.start("idle", 9)
+        p.cursor(1300, 1040)
+        p.start_trial()
+        self.assertEqual(p.game, "trial")
+        return p
+
+    def test_only_theirs(self):
+        p = pet("mino")
+        p.start_trial()
+        p.vigil()
+        self.assertIsNone(p.game)
+        self.assertNotEqual(p.act, "vigil")
+
+    def test_duel_won_by_getting_out_of_the_way(self):
+        p = self.begin("minotaur")
+
+        def dodge(p):
+            close = p.act == "rush" and abs(p.x - 1300) < 200
+            p.cursor(1300 if p.x < 1100 else 700, 700 if close else 1040)
+        self.assertTrue(run(p, 90, until=lambda p: p.game is None, each=dodge))
+        self.assertEqual((p.records["trial_minotaur"], p.act), (8, "happy"))
+        self.assertEqual(p.say[-1][0], "pet_say_trial_minotaur_won")
+
+    def test_duel_lost_by_standing_there(self):
+        p = self.begin("minotaur")
+        self.assertTrue(run(p, 20, until=lambda p: p.game is None, each=lambda p: p.cursor(1300, 1040)))
+        self.assertEqual((p.act, p.records), ("wrath", {}))
+
+    def test_duel_waits_for_you_but_not_forever(self):
+        p, seen = self.begin("minotaur"), set()
+        p.cursor(1300, 200)
+        self.assertTrue(run(p, 40, until=lambda p: p.game is None, each=lambda p: seen.add(p.act)))
+        self.assertNotIn("rush", seen)
+        self.assertEqual(p.say[-1][0], "pet_say_trial_left")
+
+    def test_hunt(self):
+        for quick in (True, False):
+            for above in (True, False):
+                p = self.begin("shade", windows=self.WINS, above=above)
+
+                def hit(p):
+                    if quick and p.act == "bait" and p.t > 0.4:
+                        click(p)
+                self.assertTrue(run(p, 60, until=lambda p: p.game is None, each=hit))
+                self.assertEqual(p.trial["won"], 10 if quick else 0)
+                self.assertEqual(p.say[-1][0], "pet_say_trial_shade_" + ("won" if quick else "lost"))
+
+    def play_stones(self, p, wrong_at=None):
+        def answer(p):
+            tr = p.trial
+            if p.act == "rite" and tr["phase"] == "answer" and tr["left"] > 0.2:
+                i = tr["order"][tr["step"]]
+                if len(tr["order"]) == wrong_at:
+                    i = (i + 1) % 3
+                x, y, w, h = p.stone_boxes()[i]
+                p.press(x + w / 2, y + h / 2)
+                p.release(x + w / 2, y + h / 2)
+        return run(p, 200, until=lambda p: p.game is None, each=answer)
+
+    def test_stones(self):
+        p = self.begin("echo")
+        self.assertTrue(self.play_stones(p))
+        self.assertEqual((p.records["trial_echo"], p.say[-1][0]), (9, "pet_say_trial_echo_won"))
+        p = self.begin("echo")
+        self.assertTrue(self.play_stones(p, wrong_at=4))
+        self.assertEqual((p.records["trial_echo"], p.say[-1][0]), (3, "pet_say_trial_echo_best"))
+        p = self.begin("echo")
+        self.assertTrue(run(p, 30, until=lambda p: p.game is None))
+        self.assertEqual(p.say[-1][0], "pet_say_trial_left")
+        self.assertEqual(p.stone_boxes(), [])
+
+    def test_stones_can_be_reached_anywhere(self):
+        for x, y in ((36, 1080), (1884, 1080), (600, 90)):
+            p = pet("echo")
+            p.x, p.y, p.game, p.act = x, y, "trial", "rite"
+            for bx, by, w, h in p.stone_boxes():
+                self.assertTrue(0 <= bx and bx + w <= 1920 and 0 <= by, (x, y))
+
+    def test_every_text_of_the_trials_exists(self):
+        for name in OWN:
+            for end in ("", "_won", "_best", "_lost"):
+                for lang in STRINGS.values():
+                    self.assertIn(f"pet_say_trial_{name}{end}", lang)
+                    self.assertIn(f"pet_menu_trial_{name}", lang)
+
+    def test_vigil_stays_put(self):
+        for name in OWN:
+            p = pet(name)
+            p.start("idle", 5)
+            p.vigil()
+            x = p.x
+            run(p, 150, each=lambda p: p.cursor(p.rng.uniform(0, 1900), 900))
+            self.assertEqual((p.act, p.x), ("vigil", x), name)
+            self.assertTrue(run(p, 40, until=lambda p: p.act != "vigil"), name)
+
+    def test_shade_freezes_when_looked_at(self):
+        p = pet("shade")
+        p.x = 600
+        p.cursor(1000, 900)
+        p._do_cursor("stalk")
+        run(p, 0.5)
+        self.assertEqual((p.x, p.opacity), (600, 0.35))
+        run(p, 2)
+        x = p.x
+        self.assertGreater(x, 640)
+        p.cursor(1001, 900)
+        run(p, 0.5)
+        self.assertLess(p.x - x, 6)
+        self.assertTrue(run(p, 14, until=lambda p: p.act == "vanish"))
+
+    def test_the_cursor_gets_noticed(self):
+        for name, acts in (("minotaur", {"dare"}), ("shade", {"stalk"}), ("echo", {"tilt", "runes"})):
+            p, seen = pet(name), set()
+
+            def near(p):
+                seen.add(p.act)
+                if int(p.clock) % 9 == 0:
+                    p.cursor(min(max(p.x + 250, 0), 1919), 900)
+            run(p, 500, each=near)
+            self.assertLessEqual(acts, seen, name)
+
+    def test_echo_and_the_minotaur_check_what_pacman_brings(self):
+        for name, act in (("minotaur", "filter"), ("echo", "scan")):
+            p, times = pet(name), [0]
+            p.x = 900
+            p.updating = True
+            self.assertTrue(run(p, 60, until=lambda p: p.act == act), name)
+
+    def test_scenes_end_where_they_should(self):
+        """The portal, too, leaves it standing on its ground."""
+        for name, scenes in OWN.items():
+            for scene in scenes:
+                p = pet(name, windows=self.WINS)
+                p.x = 900
+                p.start("idle", 5)
+                p.begin(scene)
+                least = [1.0]
+                self.assertTrue(run(p, 30, until=lambda p: p.act != scene, each=lambda p: least.append(p.opacity)))
+                self.assertEqual((p.act, p.opacity), ("idle", 1.0), scene)
+                self.assertTrue(0 < p.x < 1920)
+                if scene == "portal":
+                    self.assertEqual(min(least), 0.0)
+                    self.assertGreater(abs(p.x - 900), 200)
+
+
+class Signals(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.proc = self.dir / "proc"
+        self.proc.mkdir()
+
+    def program(self, pid: int, name: str, ticks: int = 0) -> None:
+        d = self.proc / str(pid)
+        d.mkdir(exist_ok=True)
+        (d / "comm").write_text(name + "\n")
+        (d / "stat").write_text(f"{pid} ({name} x) S " + "0 " * 10 + f"{ticks} 0 0 0\n")
+
+    def test_entropy_shield(self):
+        f = self.dir / "entropy-shield" / "state.json"
+        f.parent.mkdir()
+        p = Privacy(self.dir, self.proc)
+        p.ghost = False
+        self.assertFalse(p.on())
+        me = os.getpid()
+        for state, where, pid, on in (
+                ("connected", "Tor · DNSCrypt", me, True), ("connected", "I2P", me, True), ("connected", "DNSCrypt", me, False),
+                ("connected", "Toronto, Canada", me, False), ("connecting", "Tor", me, False), ("disconnected", "", me, False),
+                ("connected", "Tor", 2 ** 22 + 5, False), ("connected", "Tor", "?", False)):
+            f.write_text(json.dumps({"pid": pid, "state": state, "where": where}))
+            self.assertEqual(p.on(), on, (state, where, pid))
+        f.write_text("[]")
+        self.assertFalse(p.on())
+        p.ghost = True
+        self.assertTrue(p.on())
+
+    def test_only_a_tor_of_ones_own(self):
+        self.program(10, "torsocks")
+        p = Privacy(self.dir, self.proc)
+        p.ghost = False
+        self.assertFalse(p.on())
+        self.program(11, "tor")
+        p = Privacy(self.dir, self.proc)
+        p.ghost = False
+        self.assertTrue(p.on())
+        with unittest.mock.patch("os.getuid", return_value=os.getuid() + 1):     # the system's
+            self.assertFalse(p.on())
+
+    def test_effort(self):
+        hz = os.sysconf("SC_CLK_TCK")
+
+        def cpu(busy, idle):
+            (self.proc / "stat").write_text(f"cpu  {busy} 0 0 {idle} 0 0 0 0 0 0\ncpu0 1 1\n")
+        with unittest.mock.patch("time.monotonic") as clock:
+            clock.return_value = 100.0
+            self.program(5, "llama-server", 1000)
+            cpu(0, 0)
+            e = Effort(self.proc)
+            self.assertFalse(e.on())                                    # nothing to compare with yet
+            for at, ticks, busy, idle, on in ((102, 1000, 100, 900, False), (104, 1000 + hz, 200, 1800, True),
+                                              (106, 1000 + hz, 1100, 1900, True), (108, 1000 + hz, 1200, 2800, False)):
+                clock.return_value = float(at)
+                self.program(5, "llama-server", ticks)
+                cpu(busy, idle)
+                self.assertEqual(e.on(), on, at)
+
+    def test_guard_alerts(self):
+        f = self.dir / "incidents.log"
+
+        def add(level):
+            with open(f, "a") as h:
+                h.write(json.dumps({"level": level, "ip": "10.0.0.1"}) + "\n")
+        add("dangerous")
+        with unittest.mock.patch("time.monotonic") as clock:
+            clock.return_value = 100.0
+            g = GuardAlerts(f)
+            self.assertFalse(g.new())           # from before the pet came out
+            self.assertFalse(g.new())
+            for level, news in (("dangerous", True), ("safe", False), ("suspicious", True)):
+                add(level)
+                self.assertEqual(g.new(), news, level)
+            with open(f, "a") as h:
+                h.write("not json\n[]\n")
+            self.assertFalse(g.new())
+            f.write_text("")                    # a new file is begun
+            self.assertFalse(g.new())
+            add("dangerous")
+            clock.return_value = 500.0          # nobody has looked for a while
+            self.assertFalse(g.new())
+            f.unlink()
+            self.assertFalse(g.new())
 
 
 class PetSettings(unittest.TestCase):
@@ -557,6 +1001,8 @@ class Data(unittest.TestCase):
         self.assertEqual(sorted(MANIFEST["pets"]), sorted(settings.PET_CHARACTERS))
         for name in settings.PET_CHARACTERS:
             self.assertTrue((DATA / f"{name}.png").is_file())
+            for guise in MANIFEST["guises"]:
+                self.assertTrue((DATA / f"{guise}.png").is_file())
             for lang in STRINGS.values():
                 for key in (f"pet_{name}", f"pet_{name}_desc", f"pet_{name}_story"):
                     self.assertIn(key, lang)

@@ -134,13 +134,14 @@ class PetView(QScrollArea):
         # ── which one ─────────────────────────────────────────────────────
         manifest = json.loads((_DATA / "pets.json").read_text(encoding="utf-8"))
         outer.addWidget(heading("pet_choose"))
-        cards = QHBoxLayout()
+        cards = QGridLayout()
         cards.setSpacing(14)
         self._cards = []
-        for name in PET_CHARACTERS:
+        for i, name in enumerate(PET_CHARACTERS):
             card = _PetCard(name, t(f"pet_{name}"), t(f"pet_{name}_desc"), manifest)
             card.clicked.connect(lambda n: controller.set_pet(character=n))
-            cards.addWidget(card, 1)
+            cards.addWidget(card, i // 3, i % 3)
+            cards.setColumnStretch(i % 3, 1)
             self._cards.append(card)
         outer.addLayout(cards)
 
