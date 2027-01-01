@@ -131,6 +131,36 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([f.name for f in library.package_slides(pkg)],
                          ["01-a.png", "02-b.png", "03-c.jpg"])
 
+    def test_cause_only_from_maze_and_localized(self):
+        root = self.tmp / "walls"
+        cause = {"Title": "Freedom", "Title[tr]": "Özgürlük", "Text": "Why", "Link": "https://example.org/a"}
+        def pkg(name, author, c):
+            _png(root / name / "contents" / "images" / "1920x1080.png")
+            (root / name / "metadata.json").write_text(json.dumps(
+                {"KPlugin": {"Name": name, "Authors": [{"Name": author}]}, "X-Maze-Cause": c}))
+        pkg("A", "Maze Linux", cause)
+        pkg("B", "Someone", cause)
+        pkg("C", "Maze Linux", {"Title": "No text"})
+        pkg("D", "Maze Linux", {**cause, "Link": "file:///etc/passwd", "Color": "red; }"})
+        pkg("F", "Maze Linux", {**cause, "Color": "#2fbf71"})
+        pkg("E", "Maze Linux", "not a table")
+        found = {w.name: w.cause for w in library.scan_system((root,))}
+        self.assertEqual(found["A"].title_in("tr"), "Özgürlük")
+        self.assertEqual(found["A"].text_in("tr"), "Why", "falls back to English")
+        self.assertEqual(found["A"].link, "https://example.org/a")
+        self.assertEqual(found["D"].link, "")
+        self.assertEqual(found["A"].color, library.Cause.color)
+        self.assertEqual(found["D"].color, library.Cause.color, "not a #rrggbb colour")
+        self.assertEqual(found["F"].color, "#2fbf71")
+        for name in "BCE":
+            self.assertIsNone(found[name], name)
+
+    def test_broken_metadata_is_still_listed(self):
+        for name, body in (("X", "[]"), ("Y", "{"), ("Z", '{"KPlugin": 3}')):
+            _png(self.tmp / "walls" / name / "contents" / "images" / "1920x1080.png")
+            (self.tmp / "walls" / name / "metadata.json").write_text(body)
+        self.assertEqual([w.name for w in library.scan_system((self.tmp / "walls",))], ["X", "Y", "Z"])
+
     def test_one_slide_is_not_a_pack(self):
         pkg = self.tmp / "walls" / "Single"
         _png(pkg / "contents" / "images" / "2560x1440.png")

@@ -32,6 +32,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "kind_slideshow": "PACK",
         "origin_system": "Maze Linux",
         "origin_user": "Your library",
+        "cause_badge": "AWARENESS",
+        "cause_link": "Read more at UN News",
         "on_desktop": "ON DESKTOP",
         "nothing_selected": "Select a wallpaper",
 
@@ -316,6 +318,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "kind_slideshow": "PAKET",
         "origin_system": "Maze Linux",
         "origin_user": "Kütüphaneniz",
+        "cause_badge": "FARKINDALIK",
+        "cause_link": "BM Haber'de oku (İngilizce)",
         "on_desktop": "MASAÜSTÜNDE",
         "nothing_selected": "Bir duvar kâğıdı seçin",
 

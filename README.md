@@ -56,6 +56,7 @@ It ships as the default on Maze Linux: `maze-branding` depends on it, and new us
 - **Your originals are never touched.** Imports are copied into `~/.local/share/maze-wallpaper/library`. Anything you install through Plasma's *Get New Wallpapers* is listed as well.
 - **Wallpaper packs:** a set of wallpapers shown in turn, cross-fading every few minutes (1 min to 1 hour, under *Settings → Wallpaper packs*). A pack is an ordinary KPackage wallpaper with two or more images in `contents/slides/`, shown in name order; keep `contents/images/` too, so Plasma's own image plugin and the lock screen still have a picture.
 - **Live preview:** the panel beside the grid plays the actual video or GIF, not a thumbnail.
+- **Awareness wallpapers:** the optional `maze-wallpaper-awareness` package adds wallpapers for causes. They have a coloured frame, and hovering over one or selecting it explains what it stands for.
 - Filters for *Static*, *Live* and *My wallpapers*, plus search.
 
 ### Media mode

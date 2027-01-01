@@ -223,6 +223,15 @@ QPushButton#win_btn, QPushButton#win_close {{
 QPushButton#win_btn:hover {{ background-color: {elevated}; color: {text}; }}
 QPushButton#win_close:hover {{ background-color: #c42b1c; color: #ffffff; }}
 
+QScrollArea#preview_scroll, QWidget#preview_body {{ background: transparent; border: none; }}
+
+QLabel#cause {{
+    background-color: {surface};
+    border: 1px solid {border2};    /* preview.py sets the cause's own colour */
+    border-radius: 8px;
+    padding: 10px 12px;
+}}
+
 QToolTip {{
     background-color: {elevated};
     color: {text};

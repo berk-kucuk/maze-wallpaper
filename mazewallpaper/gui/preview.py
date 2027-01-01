@@ -7,12 +7,13 @@ desktop. Playback stops whenever the panel is hidden.
 """
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QMovie, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -20,6 +21,7 @@ from mazewallpaper.core.settings import PLACE_FULLSCREEN, PLACE_WIDGET
 from mazewallpaper.core.library import (
     KIND_ANIMATED, KIND_SLIDESHOW, KIND_VIDEO, Wallpaper, package_slides,
 )
+
 
 class _Ratio(QWidget):
     """Keeps its child at 16:9 for whatever width the panel has."""
@@ -74,12 +76,29 @@ class PreviewPanel(QFrame):
         self._image.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self._stack.addWidget(self._image)
         box_lay.addWidget(self._stack)
-        lay.addWidget(_Ratio(box))
+        ratio = _Ratio(box)
+        ratio.setFixedHeight(ratio.heightForWidth(self.width() - 40))
+        lay.addWidget(ratio)
+
+        # Everything between the picture and the buttons scrolls, so a long
+        # description is never cut off in a small window.
+        scroll = QScrollArea()
+        scroll.setObjectName("preview_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("preview_body")
+        mid = QVBoxLayout(body)
+        mid.setContentsMargins(0, 0, 0, 0)
+        mid.setSpacing(12)
+        scroll.setWidget(body)
+        lay.addWidget(scroll, 1)
 
         self._name = QLabel()
         self._name.setObjectName("title")
         self._name.setWordWrap(True)
-        lay.addWidget(self._name)
+        mid.addWidget(self._name)
 
         meta = QHBoxLayout()
         meta.setSpacing(8)
@@ -90,14 +109,23 @@ class PreviewPanel(QFrame):
         self._origin.setObjectName("meta")
         meta.addWidget(self._origin)
         meta.addStretch()
-        lay.addLayout(meta)
+        mid.addLayout(meta)
 
         self._details = QLabel()
         self._details.setObjectName("hint")
         self._details.setWordWrap(True)
-        lay.addWidget(self._details)
+        mid.addWidget(self._details)
 
-        lay.addSpacing(6)
+        # What the wallpaper stands for, for the few that stand for something.
+        self._cause = QLabel()
+        self._cause.setObjectName("cause")
+        self._cause.setWordWrap(True)
+        self._cause.setTextFormat(Qt.TextFormat.RichText)
+        self._cause.setOpenExternalLinks(True)
+        self._cause.hide()
+        mid.addWidget(self._cause)
+
+        mid.addSpacing(6)
 
         fill_row = QHBoxLayout()
         fill_lbl = QLabel(controller.t("fill"))
@@ -110,12 +138,12 @@ class PreviewPanel(QFrame):
         self._fill.setCurrentIndex(controller.behaviour.FillMode)
         self._fill.currentIndexChanged.connect(lambda i: controller.set_behaviour(FillMode=i))
         fill_row.addWidget(self._fill)
-        lay.addLayout(fill_row)
+        mid.addLayout(fill_row)
 
         self._lock = QCheckBox(controller.t("also_lock"))
         self._lock.setChecked(controller.settings.lock_screen)
         self._lock.toggled.connect(controller.set_lock_screen)
-        lay.addWidget(self._lock)
+        mid.addWidget(self._lock)
 
         # Media as a widget over *this* wallpaper, one click from where the
         # wallpaper is chosen. The Media tab has the details (corner, size).
@@ -131,10 +159,10 @@ class PreviewPanel(QFrame):
         mh.setObjectName("hint")
         mh.setWordWrap(True)
         ml.addWidget(mh)
-        lay.addSpacing(4)
-        lay.addWidget(media_card)
+        mid.addSpacing(4)
+        mid.addWidget(media_card)
 
-        lay.addStretch()
+        mid.addStretch()
 
         self._note = QLabel(controller.t("live_preview_note"))
         self._note.setObjectName("hint")
@@ -179,6 +207,7 @@ class PreviewPanel(QFrame):
             self._badge.hide()
             self._origin.clear()
             self._details.clear()
+            self._cause.hide()
             self._image.clear()
             self._note.hide()
             self._remove.hide()
@@ -190,6 +219,7 @@ class PreviewPanel(QFrame):
         self._badge.show()
         self._origin.setText(self._c.t(f"origin_{wp.origin}"))
         self._details.setText(self._describe(wp))
+        self._show_cause(wp)
         self._remove.setVisible(wp.removable)
         self._note.setVisible(wp.is_live)
         self._update_apply()
@@ -306,6 +336,18 @@ class PreviewPanel(QFrame):
         self._lock.blockSignals(True)
         self._lock.setChecked(on)
         self._lock.blockSignals(False)
+
+    def _show_cause(self, wp: Wallpaper) -> None:
+        self._cause.setVisible(wp.cause is not None)
+        if wp.cause is None:
+            return
+        lang = self._c.settings.language
+        html = f"<b>{escape(wp.cause.title_in(lang))}</b><br>{escape(wp.cause.text_in(lang))}"
+        if wp.cause.link:
+            html += (f'<br><a style="color:{wp.cause.color}" href="{escape(wp.cause.link)}">'
+                     f'{escape(self._c.t("cause_link"))}</a>')
+        self._cause.setStyleSheet(f"QLabel#cause {{ border: 1px solid {wp.cause.color}; }}")
+        self._cause.setText(html)
 
     def _describe(self, wp: Wallpaper) -> str:
         if wp.kind == KIND_SLIDESHOW:

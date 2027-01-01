@@ -5,7 +5,7 @@
 
 pkgname=maze-wallpaper
 pkgver=1.10.0
-pkgrel=4
+pkgrel=6
 pkgdesc="Maze Wallpaper — static, live (video, GIF, scene) and now-playing wallpapers, and a desktop pet, for Maze Linux"
 arch=('any')
 url="https://github.com/berk-kucuk/maze-wallpaper"

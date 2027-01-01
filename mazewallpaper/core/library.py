@@ -40,6 +40,27 @@ ORIGIN_USER = "user"
 
 
 @dataclass(frozen=True)
+class Cause:
+    """What a wallpaper wants to draw attention to ("X-Maze-Cause" in a Maze
+    package's metadata.json). Each text is (language, text) pairs, "en" first."""
+    title: tuple[tuple[str, str], ...]
+    text: tuple[tuple[str, str], ...]
+    link: str = ""
+    color: str = "#3ba7e6"   # of the frame; sky blue unless the package says otherwise
+
+    @staticmethod
+    def _pick(pairs: tuple[tuple[str, str], ...], lang: str) -> str:
+        table = dict(pairs)
+        return table.get(lang) or table.get("en", "")
+
+    def title_in(self, lang: str) -> str:
+        return self._pick(self.title, lang)
+
+    def text_in(self, lang: str) -> str:
+        return self._pick(self.text, lang)
+
+
+@dataclass(frozen=True)
 class Wallpaper:
     id: str
     name: str
@@ -47,6 +68,7 @@ class Wallpaper:
     source: str    # absolute path (a slideshow's: its cover, the first slide)
     origin: str    # system | user
     slides: str = ""   # slideshow: the folder of images it cycles through
+    cause: Cause | None = None
 
     @property
     def is_live(self) -> bool:
@@ -115,11 +137,40 @@ MAZE_AUTHOR = "Maze Linux"
 _FILTERED_ROOTS = (Path("/usr/share/wallpapers"),)
 
 
-def _package_meta(pkg: Path) -> dict:
+def _package_json(pkg: Path) -> dict:
     try:
-        return json.loads((pkg / "metadata.json").read_text(encoding="utf-8")).get("KPlugin", {}) or {}
-    except (OSError, ValueError, AttributeError):
+        data = json.loads((pkg / "metadata.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _package_meta(data: dict) -> dict:
+    meta = data.get("KPlugin")
+    return meta if isinstance(meta, dict) else {}
+
+
+def _localized(d: dict, key: str) -> tuple[tuple[str, str], ...]:
+    """"Title" and "Title[tr]" → (("en", …), ("tr", …)), as KPlugin spells it."""
+    out = []
+    for k, v in d.items():
+        m = re.fullmatch(re.escape(key) + r"(?:\[(\w+)\])?", k)
+        if m and isinstance(v, str) and v.strip():
+            out.append((m.group(1) or "en", v.strip()))
+    return tuple(sorted(out, key=lambda p: (p[0] != "en", p[0])))
+
+
+def package_cause(data: dict) -> Cause | None:
+    """Only Maze's own packages can carry one: the frame is Maze speaking."""
+    d = data.get("X-Maze-Cause")
+    if not isinstance(d, dict) or not is_maze_package(_package_meta(data)):
+        return None
+    title, text = _localized(d, "Title"), _localized(d, "Text")
+    if "en" not in dict(title) or "en" not in dict(text):
+        return None
+    link, color = d.get("Link"), d.get("Color")
+    return Cause(title, text, link if isinstance(link, str) and link.startswith("https://") else "",
+                 color if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else Cause.color)
 
 
 def _package_name(meta: dict, pkg: Path) -> str:
@@ -141,16 +192,19 @@ def scan_system(dirs=paths.SYSTEM_WALLPAPER_DIRS, filtered=_FILTERED_ROOTS) -> l
         maze_only = root in filtered
         for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
             slides: list[Path] = []
+            cause = None
             if entry.is_dir():
                 images = entry / "contents" / "images"
                 slides = package_slides(entry)
                 if not images.is_dir() and not slides:
                     continue
-                meta = _package_meta(entry)
+                data = _package_json(entry)
+                meta = _package_meta(data)
                 if maze_only and not is_maze_package(meta):
                     continue
                 f = slides[0] if slides else _best_package_image(images)
                 name = _package_name(meta, entry)
+                cause = package_cause(data)
             elif entry.is_file() and kind_for(entry) in (KIND_IMAGE, KIND_ANIMATED):
                 if maze_only:
                     continue   # loose files carry no author; not Maze's
@@ -165,9 +219,10 @@ def scan_system(dirs=paths.SYSTEM_WALLPAPER_DIRS, filtered=_FILTERED_ROOTS) -> l
             seen.add(wid)
             if slides:
                 found.append(Wallpaper(wid, name, KIND_SLIDESHOW, str(f), ORIGIN_SYSTEM,
-                                       str(slides[0].parent)))
+                                       str(slides[0].parent), cause))
             else:
-                found.append(Wallpaper(wid, name, kind_for(f), str(f), ORIGIN_SYSTEM))
+                found.append(Wallpaper(wid, name, kind_for(f), str(f), ORIGIN_SYSTEM,
+                                       cause=cause))
     return found
 
 

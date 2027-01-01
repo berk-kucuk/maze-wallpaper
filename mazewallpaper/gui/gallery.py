@@ -1,6 +1,8 @@
 """The wallpaper grid: filter chips, search, and the card delegate."""
 from __future__ import annotations
 
+from html import escape
+
 from PyQt6.QtCore import (
     QAbstractListModel, QModelIndex, QRectF, QSize, QSortFilterProxyModel, Qt,
     pyqtSignal,
@@ -24,6 +26,14 @@ FILTER_ALL, FILTER_STATIC, FILTER_LIVE, FILTER_MINE = range(4)
 _CARD_MIN_W = 230
 _TEXT_H = 46
 _PAD = 8
+
+
+def cause_tip(wp: Wallpaper, lang: str) -> str | None:
+    """The hover text of a wallpaper that stands for something."""
+    if wp.cause is None:
+        return None
+    return (f'<table width="340"><tr><td><b style="color:{wp.cause.color}">{escape(wp.cause.title_in(lang))}</b>'
+            f'<br><br>{escape(wp.cause.text_in(lang))}</td></tr></table>')
 
 
 class WallpaperModel(QAbstractListModel):
@@ -55,6 +65,8 @@ class WallpaperModel(QAbstractListModel):
             return wp.name
         if role == WALLPAPER_ROLE:
             return wp
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return cause_tip(wp, self._c.settings.language)
         if role == CURRENT_ROLE:
             return wp.id == self._c.current_id
         if role == THUMB_ROLE:
@@ -163,6 +175,12 @@ class CardDelegate(QStyledItemDelegate):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
 
+        # A wallpaper with a cause keeps its coloured frame in every state; the
+        # selection ring goes around it.
+        if wp.cause is not None:
+            p.setPen(QPen(QColor(wp.cause.color), 3))
+            p.drawRoundedRect(thumb.adjusted(3, 3, -3, -3) if selected else thumb, 8 if selected else 10, 8 if selected else 10)
+
         # kind badge (live kinds and packs — a single still needs no label)
         badge_font = QFont(option.font)
         badge_font.setPixelSize(10)
@@ -178,6 +196,15 @@ class CardDelegate(QStyledItemDelegate):
             p.setBrush(QColor(0, 0, 0, 170))
             p.drawRoundedRect(badge, 4, 4)
             p.setPen(QColor("#f0f0f0"))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
+
+        if wp.cause is not None:
+            text = self._c.t("cause_badge")
+            badge = QRectF(thumb.left() + 10, thumb.bottom() - 30, fm.horizontalAdvance(text) + 16, 20)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(wp.cause.color))
+            p.drawRoundedRect(badge, 4, 4)
+            p.setPen(QColor("#06121c"))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
         if current:
