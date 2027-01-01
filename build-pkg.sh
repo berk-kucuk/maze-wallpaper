@@ -50,6 +50,8 @@ if command -v qmllint >/dev/null; then
   info "Linting QML ..."
   ( cd "$ROOT/plasma/com.mazelinux.wallpaper/contents/ui" && qmllint *.qml ) \
     || die "qmllint failed"
+  ( cd "$ROOT/plasma/com.mazelinux.wallpaper.lock/contents/ui" && qmllint *.qml ) \
+    || die "qmllint failed"
   ( cd "$ROOT/mazewallpaper/pet" && qmllint *.qml ) || die "qmllint failed"
 fi
 

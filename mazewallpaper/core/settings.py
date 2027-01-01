@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field, fields, replace
+from pathlib import Path
 
 from mazewallpaper.core import paths
 
@@ -22,6 +23,11 @@ ANIM_OFF, ANIM_LIGHT, ANIM_SMOOTH = 0, 1, 2
 #   2: blur 48 → 32 and dim 25 → 10 (dark Maze wallpapers went black);
 #      language defaults to English.
 SCHEMA = 2
+
+# Kept in lock.json beside settings.json: a program of a version before 1.10
+# that still runs after an update (the desktop pet) rewrites settings.json
+# without the keys it does not know, and lock_off_before must not be lost.
+_LOCK_KEYS = ("lock_live", "lock_awake", "lock_off_before")
 
 
 @dataclass
@@ -114,6 +120,9 @@ class PetSettings:
 class Settings:
     current_id: str = ""
     lock_screen: bool = False
+    lock_live: bool = False         # videos move on the lock screen
+    lock_awake: bool = False        # no sleep, screen on, while locked and plugged in
+    lock_off_before: str = ""       # Plasma's screen-off time before lock_awake
     language: str = "en"
     theme: str = "dark"
     schema: int = SCHEMA
@@ -149,20 +158,39 @@ class Settings:
         return s
 
 
+def _lock_file() -> Path:
+    return paths.SETTINGS_FILE.with_name("lock.json")
+
+
 def load() -> Settings:
     try:
-        return Settings.from_dict(json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8")))
+        s = Settings.from_dict(json.loads(paths.SETTINGS_FILE.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
-        return Settings()
+        s = Settings()
+    try:
+        lock = json.loads(_lock_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return s
+    if isinstance(lock, dict):
+        for k in _LOCK_KEYS:
+            if type(lock.get(k)) is type(getattr(s, k)):
+                setattr(s, k, lock[k])
+    return s
+
+
+def _write(path: Path, data: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def save(s: Settings) -> None:
     paths.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = paths.SETTINGS_FILE.with_suffix(".tmp")
     data = asdict(s)
     data.pop("migrated", None)
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(paths.SETTINGS_FILE)
+    # settings.json last: the background helper watches its time only.
+    _write(_lock_file(), {k: data.pop(k) for k in _LOCK_KEYS})
+    _write(paths.SETTINGS_FILE, data)
 
 
 def update_pet(**changes) -> Settings:

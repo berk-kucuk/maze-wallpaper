@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from mazewallpaper import PLUGIN_ID
+from mazewallpaper import LOCK_PLUGIN_ID, PLUGIN_ID
 from mazewallpaper.core.library import Wallpaper
 from mazewallpaper.core.settings import Behaviour
 
@@ -144,29 +144,35 @@ def push_behaviour(behaviour: Behaviour) -> int:
 
 
 # ── lock screen ──────────────────────────────────────────────────────────────
-# The lock screen gets a still image through Plasma's stock Image plugin, never
-# the live plugin: the greeter is the one place a wallpaper that fails to load
-# leaves the user staring at a broken screen they cannot leave, and it has no
-# windows to pause behind and no business showing what you were listening to.
+# A picture goes through Plasma's stock Image plugin. A video goes through a
+# small plugin of ours made for the lock screen, never the desktop's: the
+# greeter crashes when a wallpaper fails to load, and what you are listening to
+# has no business there. See plasma/com.mazelinux.wallpaper.lock.
 
 def _kwriteconfig() -> str | None:
     return shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
 
 
-def apply_lock_screen(image: Path) -> None:
+def apply_lock_screen(image: Path, video: Path | None = None, behaviour: Behaviour | None = None) -> None:
+    """Show `image`, or `video` with `image` as its still."""
     tool = _kwriteconfig()
     if not tool:
         raise PlasmaError("kwriteconfig6 not found")
-    url = image.resolve().as_uri()
-    cmds = [
-        [tool, "--file", "kscreenlockerrc", "--group", "Greeter",
-         "--key", "WallpaperPlugin", "org.kde.image"],
-        [tool, "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper",
-         "--group", "org.kde.image", "--group", "General", "--key", "Image", url],
-        [tool, "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper",
-         "--group", "org.kde.image", "--group", "General", "--key", "PreviewImage", url],
-    ]
-    for cmd in cmds:
-        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    if video:
+        b = behaviour or Behaviour()
+        plugin = LOCK_PLUGIN_ID
+        values = {"Source": str(video), "Poster": str(image.resolve()),
+                  "FillMode": str(b.FillMode), "PlaybackRate": str(b.PlaybackRate)}
+    else:
+        plugin = "org.kde.image"
+        url = image.resolve().as_uri()
+        values = {"Image": url, "PreviewImage": url}
+    group = ["--group", "Greeter", "--group", "Wallpaper", "--group", plugin, "--group", "General"]
+    # The plugin comes last, when what it shows is in place.
+    writes = [[*group, "--key", k, v] for k, v in values.items()]
+    writes.append(["--group", "Greeter", "--key", "WallpaperPlugin", plugin])
+    for w in writes:
+        r = subprocess.run([tool, "--file", "kscreenlockerrc", *w], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=10)
         if r.returncode != 0:
-            raise PlasmaError(r.stderr.strip() or f"{cmd[0]} failed")
+            raise PlasmaError(r.stderr.strip() or f"{tool} failed")

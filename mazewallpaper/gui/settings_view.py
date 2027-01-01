@@ -226,16 +226,10 @@ class SettingsView(QScrollArea):
         self._blur.toggled.connect(on_blur)
         self._radius.setEnabled(b.ActiveBlur)
         self._dim.setEnabled(b.ActiveBlur)
-        controller.current_changed.connect(lambda _w: self._render_blur())
-        controller.thumb_ready.connect(lambda _id, _p: self._render_blur())
-
-        # ── lock screen ───────────────────────────────────────────────────
-        g = group(t("grp_lock"))
-        self._lock = QCheckBox(t("also_lock"))
-        self._lock.setChecked(controller.settings.lock_screen)
-        self._lock.toggled.connect(controller.set_lock_screen)
-        g.addWidget(self._lock, 0, 0, 1, 2)
-        g.addWidget(hint(t("lock_hint")), 1, 0, 1, 2)
+        # A bound method, not a lambda: Qt drops it with this page, which a change
+        # of language replaces.
+        controller.current_changed.connect(self._render_blur)
+        controller.thumb_ready.connect(self._render_blur)
 
         # ── app ───────────────────────────────────────────────────────────
         g = group(t("grp_app"))
@@ -261,9 +255,6 @@ class SettingsView(QScrollArea):
         g.addLayout(row, 2, 0, 1, 2)
 
         outer.addStretch()
-
-        # The lock-screen box also lives on the preview panel; keep both honest.
-        controller.lock_changed.connect(self._sync_lock)
 
     # ── power ─────────────────────────────────────────────────────────────
     def _on_profile(self, index: int) -> None:
@@ -300,7 +291,7 @@ class SettingsView(QScrollArea):
         self._threshold_value.setText(f"{b.BatteryThreshold}%" if b.BatteryThreshold else self._c.t("battery_off"))
         self._profile_hint.setText(self._c.t(f"profile_{prof}_hint"))
 
-    def _render_blur(self) -> None:
+    def _render_blur(self, *_args) -> None:
         wp = self._c.current_wallpaper()
         path = self._c.request_thumb(wp) if wp else None
         wall = QPixmap(path) if path else QPixmap()
@@ -315,8 +306,3 @@ class SettingsView(QScrollArea):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self._render_blur()
-
-    def _sync_lock(self, on: bool) -> None:
-        self._lock.blockSignals(True)
-        self._lock.setChecked(on)
-        self._lock.blockSignals(False)

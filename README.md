@@ -109,7 +109,14 @@ A small pixel creature that lives on your desktop. Switch it on in the *Pet* tab
 - Frameless window in the shared Maze visual language, OLED dark and light.
 - English and Turkish, switched live from the title bar.
 - One click from any wallpaper to *Show what's playing in the corner*.
-- The lock screen can use the same wallpaper as a still: the image itself, or a video's first frame.
+- **Lock screen** has its own tab:
+  - its design, one of Maze's four (*Side panel*, *Corner*, *Focus*, *Card*) or Plasma's, with a preview of each (needs `maze-branding`; changing between Plasma's and Maze's takes effect at the next login),
+  - its wallpaper: the same as the desktop, or one of its own. Videos play if you want them to, always without sound; otherwise their first frame is shown,
+  - when the clock shows, and whether music controls do,
+  - keeping the screen on and the computer awake while it is locked. This works only while plugged in, and closing the lid or pressing a sleep button still puts it to sleep.
+
+  The clock, music and wallpaper choices are Plasma's own settings, so *System Settings → Screen Locking* shows them too.
+- **Login screen** has one as well: the same four designs for SDDM, chosen apart from the lock screen. It is shared by everyone on the computer, so changing it asks for an administrator's password.
 
 <table>
 <tr>
@@ -148,7 +155,7 @@ sudo pacman -S maze-wallpaper
 1. Import and trust the Maze signing key:
 
    ```bash
-   curl -O https://mazerepo.berkkucukk.com.tr/packages/mazelinux.gpg
+   curl -O https://repo.mazelinux.com.tr/packages/mazelinux.gpg
    gpg --show-keys --with-fingerprint mazelinux.gpg
    sudo pacman-key --add mazelinux.gpg
    sudo pacman-key --lsign-key 7C4D515A6B930CB04794CEF6147C8159B3E2EE5F
@@ -161,7 +168,8 @@ sudo pacman -S maze-wallpaper
    ```ini
    [mazelinux]
    SigLevel = Required DatabaseOptional
-   Server = https://mazerepo.berkkucukk.com.tr/packages
+   Server = https://repo.mazelinux.com.tr/packages
+   Server = https://repo2.mazelinux.com.tr/packages
    ```
 
 3. Sync and install:
@@ -230,7 +238,8 @@ The link takes precedence over an installed package. Remove it with `./install-p
 - **The plugin reads MPRIS through Plasma's own model**, the one the media player widget uses, so Spotify needs no setup. It picks the player itself instead of following Plasma's choice, which tracks the focused window.
 - **The helper exists because the plugin cannot see page addresses.** Plasma's QML MPRIS model does not expose `xesam:url`. The helper fetches the better image into a cache directory, under a name both sides compute: `md5(artUrl + "\n" + title)`.
 - **The pet is a separate process** (`mazewallpaper/pet`). `brain.py` and the parts it is made of (`windows.py`, `hide.py`, `hobbies.py`, `cloaked.py`, `stern.py`, `trials.py`) decide what it does and know nothing about Qt; `signals.py` reads the state of the system for Shade and Echo; `app.py` shows it in one see-through layer-shell window that lets every click through except those on the pet. A small KWin script tells it where the cursor and the windows are, which no Wayland program can see by itself. The sprites are drawn by `tools/make_pets.py`.
-- **The lock screen always gets a still** through Plasma's stock Image plugin. A live plugin that failed in the greeter would leave you at a broken lock screen, and the lock screen should not show what you are listening to.
+- **The lock screen never gets the desktop's plugin.** Plasma's greeter crashes when a wallpaper's main file cannot be loaded, and what you are listening to has no business there. Pictures go through Plasma's stock Image plugin. Videos go through `com.mazelinux.wallpaper.lock`, whose main file only shows the video's first frame; the player is loaded apart from it, so if it fails the still stays. It stops playing while the screen is off.
+- **Keeping the screen on is a setting, not a request.** PowerDevil ignores requests to keep the screen on once it is locked, so the app changes *turn off screen when locked* for AC power and puts the old value back when you switch it off. Sleep is held back by the background helper, only while locked.
 
 ---
 

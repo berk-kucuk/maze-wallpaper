@@ -15,8 +15,8 @@ from PyQt6.QtCore import (
 )
 
 from mazewallpaper import PLUGIN_ID
-from mazewallpaper.core import library, paths, plasma, settings, thumbs
-from mazewallpaper.core.library import Wallpaper
+from mazewallpaper.core import awake, library, lockscreen, paths, plasma, settings, thumbs
+from mazewallpaper.core.library import KIND_VIDEO, Wallpaper
 from mazewallpaper.gui.i18n import t as _t
 
 
@@ -76,8 +76,9 @@ _MAIN_PY = Path(__file__).resolve().parent.parent.parent / "main.py"
 
 
 def ensure_media_helper() -> None:
-    """Start the high-res cover helper unless it is already running. It is
-    autostarted at login; this covers turning media mode on mid-session."""
+    """Start the background helper unless it is already running. It is
+    autostarted at login; this covers turning on what it
+    does mid-session."""
     from mazewallpaper.media_helper import already_running
 
     if not already_running():
@@ -119,7 +120,8 @@ class Controller(QObject):
     theme_changed = pyqtSignal(str)
     thumb_ready = pyqtSignal(str, str)       # wallpaper id, thumbnail path
     message = pyqtSignal(str, bool)          # text, is_error
-    lock_changed = pyqtSignal(bool)
+    lock_changed = pyqtSignal(bool)          # follows the desktop or not
+    lock_image_changed = pyqtSignal()
     pet_changed = pyqtSignal()
     imported = pyqtSignal(str)               # id of the first file added
 
@@ -130,6 +132,7 @@ class Controller(QObject):
         self.items: list[Wallpaper] = []
         self._by_id: dict[str, Wallpaper] = {}
         self._thumbs_requested: set[str] = set()
+        self._lock_job = 0              # the newest lock-screen picture asked for
 
         # Behaviour sliders fire on every pixel of a drag; Plasma gets the
         # final value only.
@@ -227,8 +230,12 @@ class Controller(QObject):
         except OSError as e:
             self.message.emit(str(e), True)
             return
+        on_lock = lockscreen.image()
         self.rescan()
         self.message.emit(self.t("removed"), False)
+        cur = self.current_wallpaper()
+        if on_lock and cur and not on_lock.exists():
+            self._put_on_lock(cur)      # its file has just gone
 
     # ── desktop ───────────────────────────────────────────────────────────
 
@@ -267,26 +274,84 @@ class Controller(QObject):
         self.current_changed.emit(wp.id)
 
         if self.settings.lock_screen:
-            def done(poster):
-                if isinstance(poster, Path):
-                    try:
-                        plasma.apply_lock_screen(poster)
-                        self.message.emit(self.t("applied_lock"), False)
-                        return
-                    except (plasma.PlasmaError, OSError) as e:
-                        self.message.emit(self.t("plasma_error", err=e), True)
-                        return
-                self.message.emit(self.t("no_ffmpeg"), True)
-            run_async(thumbs.ensure_poster, wp, on_done=done)
+            self._put_on_lock(wp, lambda: self.message.emit(self.t("applied_lock"), False))
         else:
             self.message.emit(self.t("applied", n=max(1, n)), False)
 
+    # ── lock screen ───────────────────────────────────────────────────────
+
+    def _put_on_lock(self, wp: Wallpaper, on_success=None) -> None:
+        """A video's still takes a moment to make; if another wallpaper is
+        chosen meanwhile, only the last one counts."""
+        self._lock_job += 1
+
+        def done(poster, job=self._lock_job):
+            if job != self._lock_job:
+                return
+            if not isinstance(poster, Path):
+                self.message.emit(self.t("no_ffmpeg"), True)
+                return
+            try:
+                video = Path(wp.source) if wp.kind == KIND_VIDEO and self.settings.lock_live else None
+                plasma.apply_lock_screen(poster, video, self.behaviour)
+            except (plasma.PlasmaError, OSError) as e:
+                self.message.emit(self.t("plasma_error", err=e), True)
+                return
+            if on_success:
+                on_success()
+            self.lock_image_changed.emit()
+
+        run_async(thumbs.ensure_poster, wp, on_done=done)
+
+    def set_lock_wallpaper(self, wp: Wallpaper) -> None:
+        """Give the lock screen a wallpaper of its own."""
+        def done():
+            self._follow_desktop(False)
+            self.message.emit(self.t("lock_applied", name=wp.name), False)
+        self._put_on_lock(wp, done)
+
     def set_lock_screen(self, on: bool) -> None:
+        """Whether the lock screen shows whatever is on the desktop."""
+        self._follow_desktop(on)
+        cur = self.current_wallpaper()
+        if on and cur:
+            self._put_on_lock(cur)
+
+    def _follow_desktop(self, on: bool) -> None:
         if on == self.settings.lock_screen:
             return
         self.settings.lock_screen = on
         settings.save(self.settings)
         self.lock_changed.emit(on)
+
+    def set_lock_live(self, on: bool) -> None:
+        """Whether a video plays on the lock screen or shows as a still."""
+        self.settings.lock_live = on
+        settings.save(self.settings)
+        cur = lockscreen.find(lockscreen.image(), self.items)
+        if cur and cur.kind == KIND_VIDEO:
+            self._put_on_lock(cur)
+
+    def set_lock_awake(self, on: bool) -> None:
+        """Keep the screen on and the computer awake while locked."""
+        try:
+            before = awake.set_screen_on(on, self.settings.lock_off_before)
+        except plasma.PlasmaError as e:
+            self.message.emit(self.t("plasma_error", err=e), True)
+            return
+        self.settings.lock_awake, self.settings.lock_off_before = on, before
+        settings.save(self.settings)
+        if on:
+            ensure_media_helper()
+
+    def change_lock(self, setter, value) -> bool:
+        """Run one of core.lockscreen's setters, reporting a failure."""
+        try:
+            setter(value)
+        except plasma.PlasmaError as e:
+            self.message.emit(self.t("plasma_error", err=e), True)
+            return False
+        return True
 
     # ── pet ───────────────────────────────────────────────────────────────
 

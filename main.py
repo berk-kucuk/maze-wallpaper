@@ -12,7 +12,7 @@ def _usage() -> None:
         "  maze-wallpaper --apply ID     put a wallpaper on the desktop\n"
         "  maze-wallpaper --media on|off turn media mode on or off\n"
         "  maze-wallpaper --pet on|off   call the desktop pet or send it away\n"
-        "  maze-wallpaper --page NAME    open the app on gallery, media, pet or settings\n"
+        "  maze-wallpaper --page NAME    open the app on gallery, lock, media, pet or settings\n"
         "  maze-wallpaper --media-helper run the high-res cover helper (autostarted)\n"
         "  maze-wallpaper --version      print the version\n"
     )

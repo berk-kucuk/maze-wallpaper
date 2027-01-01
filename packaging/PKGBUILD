@@ -4,7 +4,7 @@
 # working tree and pins pkgver from mazewallpaper/__init__.py.
 
 pkgname=maze-wallpaper
-pkgver=1.7.0
+pkgver=1.10.0
 pkgrel=4
 pkgdesc="Maze Wallpaper — static, live (video, GIF, scene) and now-playing wallpapers, and a desktop pet, for Maze Linux"
 arch=('any')
@@ -18,9 +18,10 @@ depends=(
     'qt6-multimedia'     # video wallpapers (FFmpeg backend)
     'qt6-declarative'    # QtQuick.Effects / Particles / Shapes for the scenes
     'layer-shell-qt'     # the desktop pet's window
-    'kconfig'            # kwriteconfig6, for the lock screen
+    'kconfig'            # kreadconfig6 and kwriteconfig6, for the lock screen
 )
 optdepends=(
+    'maze-branding>=2.7.0: the Maze designs for the lock screen and the login screen'
     'ffmpeg: video thumbnails and lock-screen posters'
     'qt6-multimedia-ffmpeg: H.264/HEVC/VP9/AV1 playback'
 )
@@ -30,9 +31,10 @@ sha256sums=('SKIP')
 package() {
     cd "$srcdir/$pkgname-$pkgver"
 
-    # ── Plasma wallpaper plugin ────────────────────────────────────────────
+    # ── Plasma wallpaper plugins: desktop and lock screen ────────────────────────────────────────────
     install -dm755 "$pkgdir/usr/share/plasma/wallpapers"
-    cp -r plasma/com.mazelinux.wallpaper "$pkgdir/usr/share/plasma/wallpapers/"
+    cp -r plasma/com.mazelinux.wallpaper plasma/com.mazelinux.wallpaper.lock \
+        "$pkgdir/usr/share/plasma/wallpapers/"
 
     # ── App → /opt/maze-wallpaper ──────────────────────────────────────────
     install -dm755 "$pkgdir/opt/maze-wallpaper"
@@ -67,12 +69,13 @@ StartupWMClass=maze-wallpaper
 DESKTOP
 
     # High-resolution covers for media mode (see mazewallpaper/core/hires.py).
-    # Idles on a 10 s timer while media mode is off.
+    # Also keeps the computer awake while locked, when asked to
+    # (mazewallpaper/core/awake.py). Idles on a 10 s timer otherwise.
     install -Dm644 /dev/stdin "$pkgdir/etc/xdg/autostart/maze-wallpaper-media.desktop" << 'AUTOSTART'
 [Desktop Entry]
 Type=Application
 Name=Maze Wallpaper media helper
-Comment=Fetches high-resolution cover art for Maze Wallpaper's media mode
+Comment=Fetches cover art for media mode, and keeps the computer awake on the lock screen if asked to
 Exec=maze-wallpaper --media-helper
 Icon=maze-wallpaper
 Terminal=false

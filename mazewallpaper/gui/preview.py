@@ -157,7 +157,9 @@ class PreviewPanel(QFrame):
         row.addWidget(self._remove)
         lay.addLayout(row)
 
-        controller.current_changed.connect(lambda _w: self._update_apply())
+        # A bound method, not a lambda: Qt drops it with this page, which a change
+        # of language replaces.
+        controller.current_changed.connect(self._update_apply)
         controller.lock_changed.connect(self._sync_lock)
         controller.behaviour_changed.connect(self._sync_media)
         self._sync_media()
@@ -318,7 +320,7 @@ class PreviewPanel(QFrame):
         human = f"{mb:.1f} MB" if mb >= 1 else f"{size / 1024:.0f} KB"
         return f"{p.name}  ·  {human}"
 
-    def _update_apply(self) -> None:
+    def _update_apply(self, *_args) -> None:
         on = self._wp is not None and self._wp.id == self._c.current_id
         self._apply.setText(self._c.t("btn_applied" if on else "btn_apply"))
 

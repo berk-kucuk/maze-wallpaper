@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="Source" type="String">
+      <default></default>
+    </entry>
+    <!-- the video's first frame: shown until it plays, and if it cannot -->
+    <entry name="Poster" type="String">
+      <default>/usr/share/wallpapers/MazeOLED/contents/images/2560x1440.png</default>
+    </entry>
+    <!-- as in com.mazelinux.wallpaper: 0 stretch, 1 fit, 2 crop -->
+    <entry name="FillMode" type="Int">
+      <default>2</default>
+    </entry>
+    <entry name="PlaybackRate" type="Double">
+      <default>1.0</default>
+    </entry>
+  </group>
+</kcfg>

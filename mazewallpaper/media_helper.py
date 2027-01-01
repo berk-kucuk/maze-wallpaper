@@ -1,9 +1,10 @@
 """The media helper: a small background process that fetches high-resolution
-covers for media mode (see core/hires.py for why the plugin needs it).
+covers for media mode (see core/hires.py for why the plugin needs it), and
+keeps the computer awake while it is locked, if asked to (core/awake.py).
 
-Started at login from /etc/xdg/autostart and by the app when media mode is
-turned on. It only polls MPRIS while media mode is on, re-reading the setting
-when settings.json changes, so with media mode off it is an idle timer.
+Started at login from /etc/xdg/autostart and by the app when either is turned
+on. It only polls MPRIS while media mode is on, re-reading the setting
+when settings.json changes, so with both off it is an idle timer.
 """
 from __future__ import annotations
 
@@ -15,8 +16,9 @@ from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
 from mazewallpaper.core import hires, media, paths, settings
+from mazewallpaper.core.awake import Awake
 
-SINGLETON = "maze-wallpaper-media-helper"
+SINGLETON = "maze-wallpaper-helper"        # was …-media-helper before 1.9.0
 _POLL_MS = 1500
 _IDLE_MS = 10000
 _MAX_TRIES = 4
@@ -34,6 +36,7 @@ class Helper:
     def __init__(self):
         self._settings_mtime = -1.0
         self._enabled = False
+        self._awake = Awake()
         self._done: set[str] = set()      # keys fetched or found to have nothing better
         self._busy: set[str] = set()
         # key -> (failures so far, monotonic time of the next allowed try)
@@ -49,13 +52,16 @@ class Helper:
             mtime = 0.0
         if mtime != self._settings_mtime:
             self._settings_mtime = mtime
-            b = settings.load().behaviour
+            s = settings.load()
+            b = s.behaviour
+            self._awake.enabled = s.lock_awake
             # Only when the user opted in to fetching covers (MediaHiresCovers):
             # media mode alone needs nothing from the network.
             self._enabled = b.MediaMode and b.MediaHiresCovers
 
     def _tick(self) -> None:
         self._reload_settings()
+        self._awake.update()        # the charger may have come or gone
         self._timer.setInterval(_POLL_MS if self._enabled else _IDLE_MS)
         if not self._enabled:
             return

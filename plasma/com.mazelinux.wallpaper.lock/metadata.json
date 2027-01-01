@@ -1,0 +1,22 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "berkkucukk@proton.me",
+                "Name": "Berk Küçük"
+            }
+        ],
+        "Description": "Plays a video on the lock screen. Set up from the Maze Wallpaper app",
+        "Description[tr]": "Kilit ekranında video oynatır. Maze Duvar Kâğıdı uygulamasından ayarlanır",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "com.mazelinux.wallpaper.lock",
+        "License": "GPLv3+",
+        "Name": "Maze Wallpaper (lock screen)",
+        "Name[tr]": "Maze Duvar Kâğıdı (kilit ekranı)",
+        "Version": "1.9.0",
+        "Website": "https://github.com/berk-kucuk/maze-wallpaper"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

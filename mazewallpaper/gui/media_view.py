@@ -412,8 +412,10 @@ class MediaView(QScrollArea):
         self._timer.timeout.connect(self._poll)
 
         controller.behaviour_changed.connect(self._sync)
-        controller.current_changed.connect(lambda _w: self._load_wall())
-        controller.thumb_ready.connect(lambda _id, _p: self._load_wall())
+        # A bound method, not a lambda: Qt drops it with this page, which a change
+        # of language replaces.
+        controller.current_changed.connect(self._load_wall)
+        controller.thumb_ready.connect(self._load_wall)
         self._load_wall()
         self._sync()
 
@@ -452,7 +454,7 @@ class MediaView(QScrollArea):
         self._render_previews(size=v)
         self._size_timer.start()
 
-    def _load_wall(self) -> None:
+    def _load_wall(self, *_args) -> None:
         wp = self._c.current_wallpaper()
         path = self._c.request_thumb(wp) if wp else None
         pm = QPixmap(path) if path else None

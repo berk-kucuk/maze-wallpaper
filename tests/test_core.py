@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, fields, replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -23,8 +25,8 @@ from PyQt6.QtGui import QColor, QGuiApplication, QImage  # noqa: E402
 
 _app = QGuiApplication.instance() or QGuiApplication([])
 
-from mazewallpaper import PLUGIN_ID  # noqa: E402
-from mazewallpaper.core import hires, library, media, plasma, settings, thumbs  # noqa: E402
+from mazewallpaper import LOCK_PLUGIN_ID, PLUGIN_ID  # noqa: E402
+from mazewallpaper.core import awake, hires, library, lockscreen, loginscreen, media, plasma, settings, thumbs  # noqa: E402
 from mazewallpaper.gui import i18n  # noqa: E402
 
 PLUGIN_DIR = ROOT / "plasma" / PLUGIN_ID
@@ -226,6 +228,24 @@ class SettingsTests(unittest.TestCase):
         again = settings.Settings.from_dict({"schema": settings.SCHEMA, "language": "tr"})
         self.assertEqual(again.language, "tr")
 
+    def test_lock_settings_survive_an_older_program(self):
+        """A pet of 1.7 that still runs rewrites settings.json without them."""
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(settings.paths, "SETTINGS_FILE", Path(d) / "settings.json") as f:
+            # From a file of 1.8 or 1.9, which had them in settings.json.
+            f.write_text(json.dumps({"schema": 2, "lock_awake": True, "lock_off_before": "300"}))
+            s = settings.load()
+            self.assertEqual((s.lock_awake, s.lock_off_before), (True, "300"))
+            settings.save(s)
+            f.write_text(json.dumps({"schema": 2, "theme": "light"}))
+            s = settings.update_pet(size=3)
+            self.assertEqual((s.lock_awake, s.lock_off_before, s.theme), (True, "300", "light"))
+            s.lock_awake, s.lock_off_before = False, ""
+            settings.save(s)
+            self.assertFalse(settings.load().lock_awake)
+            f.with_name("lock.json").write_text('{"lock_awake": "yes"}')
+            self.assertIs(settings.load().lock_awake, False)
+
 
 class PlasmaScriptTests(unittest.TestCase):
     def test_apply_script_escapes_and_marks(self):
@@ -251,6 +271,132 @@ class PlasmaScriptTests(unittest.TestCase):
         script = plasma.build_behaviour_script(settings.Behaviour())
         self.assertIn(f'if (d.wallpaperPlugin != "{PLUGIN_ID}") continue;', script)
         self.assertNotIn("wallpaperPlugin =", script)
+
+
+@unittest.skipUnless(shutil.which("kwriteconfig6"), "needs kconfig")
+class LockScreenTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        env = {"XDG_CONFIG_HOME": str(self.tmp), "XDG_CONFIG_DIRS": str(self.tmp / "none"),
+               "PATH": f"{self.tmp}:{os.environ['PATH']}"}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.rc = self.tmp / "kscreenlockerrc"
+
+    def test_defaults_are_plasmas_and_reading_writes_nothing(self):
+        self.assertEqual(lockscreen.clock(), lockscreen.CLOCK_ALWAYS)
+        self.assertTrue(lockscreen.media_controls())
+        self.assertIsNone(lockscreen.image())
+        self.assertFalse(self.rc.exists())
+
+    def test_options_round_trip_and_leave_the_rest(self):
+        self.rc.write_text("[Daemon]\nTimeout=7\n")
+        for when in lockscreen.CLOCKS:
+            lockscreen.set_clock(when)
+            self.assertEqual(lockscreen.clock(), when)
+        for on in (False, True):
+            lockscreen.set_media_controls(on)
+            self.assertEqual(lockscreen.media_controls(), on)
+        self.assertIn("[Greeter][LnF][General]", self.rc.read_text())
+        self.assertIn("Timeout=7", self.rc.read_text())
+
+    def test_image_is_found_in_the_library(self):
+        pic = _png(self.tmp / "ş b" / "contents" / "images" / "1.png")
+        wp = library.Wallpaper("user:a", "a", "image", str(pic), "user")
+        plasma.apply_lock_screen(pic)
+        self.assertEqual(lockscreen.image(), pic.resolve())
+        self.assertIs(lockscreen.find(lockscreen.image(), [wp]), wp)
+        self.assertIs(lockscreen.find(self.tmp / "ş b", [wp]), wp)     # a package folder
+        self.assertIsNone(lockscreen.find(self.tmp / "other.png", [wp]))
+        self.assertIsNone(lockscreen.find(None, [wp]))
+
+    def test_video_plays_through_the_lock_plugin(self):
+        still, video = _png(self.tmp / "still.png"), self.tmp / "a b.mp4"
+        video.touch()
+        wp = library.Wallpaper("user:v", "v", "video", str(video), "user")
+        plasma.apply_lock_screen(still, video, settings.Behaviour(FillMode=1))
+        self.assertIn(f"WallpaperPlugin={LOCK_PLUGIN_ID}", self.rc.read_text())
+        self.assertIn(f"Poster={still}", self.rc.read_text())
+        self.assertIn("FillMode=1", self.rc.read_text())
+        self.assertIs(lockscreen.find(lockscreen.image(), [wp]), wp)
+        plasma.apply_lock_screen(still)
+        self.assertEqual(lockscreen.image(), still)
+
+    def test_lock_plugin_cannot_take_the_greeter_down(self):
+        # kscreenlocker crashes when main.qml does not load; only what the
+        # stock plugins import too may be imported there.
+        ui = ROOT / "plasma" / LOCK_PLUGIN_ID / "contents" / "ui"
+        main = (ui / "main.qml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^import (.+)$", main, re.M), ["QtQuick", "org.kde.plasma.plasmoid"])
+        self.assertIn('"Video.qml"', main)
+        keys = {e.get("name") for e in ET.parse(ui.parent / "config" / "main.xml").iter() if e.tag.endswith("entry")}
+        self.assertEqual(keys, {"Source", "Poster", "FillMode", "PlaybackRate"})
+        self.assertNotIn("AudioOutput", (ui / "Video.qml").read_text(encoding="utf-8"))
+
+    def test_screen_stays_on_and_the_old_time_comes_back(self):
+        rc = self.tmp / "powerdevilrc"
+        with mock.patch.object(awake, "QDBusInterface"), mock.patch.object(awake, "QDBusConnection"):
+            for old in ("", "300"):
+                rc.write_text(f"[AC][Display]\nTurnOffDisplayIdleTimeoutWhenLockedSec={old}\n" if old else "")
+                before = awake.set_screen_on(True)
+                self.assertEqual(before, old)
+                self.assertIn(f"={awake.FOREVER}", rc.read_text())
+                self.assertEqual(awake.set_screen_on(True, before), old)
+                self.assertEqual(awake.set_screen_on(False, before), "")
+                self.assertNotIn(awake.FOREVER, rc.read_text())
+                self.assertEqual("=300" in rc.read_text(), old == "300")
+            rc.write_text("[AC][Display]\nTurnOffDisplayIdleTimeoutWhenLockedSec=90\n")
+            awake.set_screen_on(False, "300")
+            self.assertIn("=90", rc.read_text())    # chosen by the user meanwhile
+
+    def test_other_plugins_have_no_image(self):
+        self.rc.write_text("[Greeter]\nWallpaperPlugin=org.kde.color\n")
+        self.assertIsNone(lockscreen.image())
+
+    def _tool(self, name, script):
+        tool = self.tmp / name
+        tool.write_text("#!/bin/sh\n" + script)
+        tool.chmod(0o755)
+
+    def test_design_goes_through_maze_lockscreen(self):
+        state = self.tmp / "state"
+        state.write_text("off\n")
+        self._tool("maze-lockscreen", f'case $1 in status) cat "{state}";; *) echo $1 > "{state}"; echo $1 >> "{state}s";; esac\n')
+        option = self.tmp / "config.xml"
+        with mock.patch.object(lockscreen, "_LAYOUT_OPTION", option):
+            self.assertFalse(lockscreen.design_available())     # a maze-branding without the designs
+            option.touch()
+            self.assertEqual(lockscreen.design(), lockscreen.PLASMA)
+            for name in (*lockscreen.LAYOUTS, lockscreen.PLASMA, "card"):
+                lockscreen.set_design(name)
+                self.assertEqual(lockscreen.design(), name)
+            # Between Maze's own designs nothing is switched.
+            self.assertEqual((self.tmp / "states").read_text().split(), ["on", "off", "on"])
+            self.rc.write_text("[Greeter][LnF][General]\nlayout=gone\n")
+            self.assertEqual(lockscreen.design(), lockscreen.LAYOUTS[0])
+            self._tool("maze-lockscreen", "echo no >&2\nexit 1\n")
+            for name in ("side", lockscreen.PLASMA):
+                with self.assertRaises(plasma.PlasmaError):
+                    lockscreen.set_design(name)
+            self.assertEqual(lockscreen.design(), lockscreen.PLASMA)
+
+    def test_login_design_and_picture(self):
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp)}):
+            self.assertFalse(loginscreen.available())
+            self.assertEqual(loginscreen.design(), "")
+        for says, design in (("corner", "corner"), ("other", ""), ("", "")):
+            self._tool(loginscreen.TOOL, f"echo {says}\n")
+            self.assertEqual(loginscreen.design(), design)
+        first, second = _png(self.tmp / "1 %a.png"), _png(self.tmp / "2.png")
+        with mock.patch.object(loginscreen, "THEME", self.tmp):
+            self.assertIsNone(loginscreen.picture())
+            (self.tmp / "theme.conf").write_text(f"[General]\nbackground={first}\n")
+            self.assertEqual(loginscreen.picture(), first)
+            (self.tmp / "theme.conf.user").write_text(f"[General]\nlayout=card\nbackground={second}\n")
+            self.assertEqual(loginscreen.picture(), second)
+            (self.tmp / "theme.conf.user").write_text("no section\n")
+            self.assertIsNone(loginscreen.picture())
 
 
 class MediaTests(unittest.TestCase):

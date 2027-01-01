@@ -99,13 +99,16 @@ def _ffmpeg_frame(src: Path, out: Path, w: int | None, h: int | None) -> bool:
     return False
 
 
+def poster_path(wp: Wallpaper) -> Path:
+    """Where the still of `wp` is, made or not. Images and GIFs are their own."""
+    return paths.POSTER_DIR / f"{_cache_key(wp)}.jpg" if wp.kind == KIND_VIDEO else Path(wp.source)
+
+
 def ensure_poster(wp: Wallpaper) -> Path | None:
     """A full-resolution still for places that cannot play video — the lock
-    screen. Images and GIFs are their own poster."""
-    if wp.kind == KIND_VIDEO:
-        out = paths.POSTER_DIR / f"{_cache_key(wp)}.jpg"
-        if out.exists():
-            return out
-        out.parent.mkdir(parents=True, exist_ok=True)
-        return out if _ffmpeg_frame(Path(wp.source), out, None, None) else None
-    return Path(wp.source)
+    screen."""
+    out = poster_path(wp)
+    if wp.kind != KIND_VIDEO or out.exists():
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out if _ffmpeg_frame(Path(wp.source), out, None, None) else None

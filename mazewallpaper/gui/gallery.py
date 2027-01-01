@@ -110,6 +110,8 @@ class FilterProxy(QSortFilterProxyModel):
 
 
 class CardDelegate(QStyledItemDelegate):
+    current_badge = "on_desktop"
+
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self._c = controller
@@ -179,7 +181,7 @@ class CardDelegate(QStyledItemDelegate):
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
         if current:
-            text = self._c.t("on_desktop")
+            text = self._c.t(self.current_badge)
             bw = fm.horizontalAdvance(text) + 26
             badge = QRectF(thumb.right() - bw - 10, thumb.top() + 10, bw, 20)
             p.setPen(Qt.PenStyle.NoPen)

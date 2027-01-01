@@ -1,4 +1,4 @@
-"""The main window: Maze's frameless chrome around four tabs.
+"""The main window: Maze's frameless chrome around six tabs.
 
 Files dropped anywhere on the window are imported into the library.
 """
@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
 from mazewallpaper.core import library
 from mazewallpaper.gui.gallery import GalleryView
 from mazewallpaper.gui.icons import app_icon
+from mazewallpaper.gui.lock_view import LockView
+from mazewallpaper.gui.login_view import LoginView
 from mazewallpaper.gui.media_view import MediaView
 from mazewallpaper.gui.pet_view import PetView
 from mazewallpaper.gui.preview import PreviewPanel
@@ -20,7 +22,7 @@ from mazewallpaper.gui.settings_view import SettingsView
 from mazewallpaper.gui.theme import ACTIVE_COLOR
 
 # Tab order, for `maze-wallpaper --page NAME`.
-PAGES = ("gallery", "media", "pet", "settings")
+PAGES = ("gallery", "lock", "login", "media", "pet", "settings")
 
 
 class _TitleBar(QWidget):
@@ -97,6 +99,8 @@ class MainWindow(QMainWindow):
         self._preview.remove_requested.connect(self._confirm_remove)
 
         self._tabs.addTab(gallery_page, self._c.t("tab_gallery"))
+        self._tabs.addTab(LockView(self._c), self._c.t("tab_lock"))
+        self._tabs.addTab(LoginView(self._c), self._c.t("tab_login"))
         self._tabs.addTab(MediaView(self._c), self._c.t("tab_media"))
         self._tabs.addTab(PetView(self._c), self._c.t("tab_pet"))
         self._tabs.addTab(SettingsView(self._c), self._c.t("tab_settings"))
